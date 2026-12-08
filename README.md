@@ -5,6 +5,30 @@
 
 - 라이브: https://sbag90560-blip.github.io/jeonse-safe-check/
 
+## 저장소 구조
+
+```
+index.html, assets/   빌드된 사이트 (GitHub Pages가 이 파일을 그대로 서빙)
+app/                  Vite + React + TypeScript 소스
+  src/lib/calc.ts       판정 로직 · 체크리스트 · 특약 생성
+  src/lib/share.ts      결과 텍스트 · 이미지 카드(Canvas) · 공유
+  scripts/check_local.py, publish.sh
+deploy.sh             빌드 → 루트에 반영 → 커밋 (python 실행 권한 불필요)
+```
+
+`app/`에서 고친 뒤 `./deploy.sh`를 실행하면 빌드 결과가 루트에 복사되고, `main`에 푸시되면
+GitHub Pages(`Deploy from a branch` / `main` / `(root)`)가 그대로 서빙합니다.
+
+## 개발
+
+```bash
+cd app
+npm install
+npm run dev        # 로컬 개발
+npm run typecheck  # 타입 검사
+npm run build      # 프로덕션 빌드 (app/dist)
+```
+
 ## 무엇을 계산하나
 
 | 항목 | 기준 |
@@ -22,37 +46,6 @@
 
 2026년 HUG 전세보증금반환보증 상품 기준(공시가격 140%, 담보인정비율 90%, 선순위 60%, 다가구 80%,
 보증금 7억/5억)을 따릅니다. 계산은 참고용이며 최종 가입·대출 여부는 HUG·HF·금융기관 심사로 정해집니다.
-
-## 개발
-
-```bash
-npm install
-npm run dev        # 로컬 개발
-npm run typecheck  # 타입 검사
-npm run build      # 프로덕션 빌드 (dist/)
-```
-
-`main` 브랜치에 푸시하면 GitHub Actions가 빌드해서 GitHub Pages로 배포합니다.
-
-### 배포 방식 두 가지
-
-1. **gh-pages 브랜치 (현재 사용 중)** — `scripts/publish.sh`가 빌드 결과를 `gh-pages` 브랜치에 올립니다.
-   저장소 Settings → Pages → Source를 `Deploy from a branch` / `gh-pages` / `(root)`로 두면 됩니다.
-2. **GitHub Actions** — `.github/workflows/deploy.yml`을 저장소에 올리고 Pages Source를 `GitHub Actions`로 두면
-   `main`에 푸시할 때마다 자동 배포됩니다. (Pickle의 GitHub 앱 토큰에는 `workflows` 권한이 없어
-   이 파일은 자동으로 푸시되지 않습니다. GitHub 웹에서 직접 추가해야 합니다.)
-
-## 구성
-
-```
-src/
-  App.tsx                    4단계 입력 흐름
-  lib/calc.ts                판정 로직 · 체크리스트 · 특약 생성
-  lib/format.ts              금액 · 비율 표기
-  lib/share.ts               결과 텍스트 · 이미지 카드(Canvas) · 공유
-  screens/ResultView.tsx     결과 화면
-  components/                금액 입력, 주택 유형, 확인 링크
-```
 
 ## 외부 연결
 
