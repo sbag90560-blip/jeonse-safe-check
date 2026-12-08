@@ -34,6 +34,14 @@ npm run build      # 프로덕션 빌드 (dist/)
 
 `main` 브랜치에 푸시하면 GitHub Actions가 빌드해서 GitHub Pages로 배포합니다.
 
+### 배포 방식 두 가지
+
+1. **gh-pages 브랜치 (현재 사용 중)** — `scripts/publish.sh`가 빌드 결과를 `gh-pages` 브랜치에 올립니다.
+   저장소 Settings → Pages → Source를 `Deploy from a branch` / `gh-pages` / `(root)`로 두면 됩니다.
+2. **GitHub Actions** — `.github/workflows/deploy.yml`을 저장소에 올리고 Pages Source를 `GitHub Actions`로 두면
+   `main`에 푸시할 때마다 자동 배포됩니다. (Pickle의 GitHub 앱 토큰에는 `workflows` 권한이 없어
+   이 파일은 자동으로 푸시되지 않습니다. GitHub 웹에서 직접 추가해야 합니다.)
+
 ## 구성
 
 ```
