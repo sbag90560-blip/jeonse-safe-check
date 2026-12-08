@@ -2,3 +2,6 @@ node_modules
 dist
 .DS_Store
 *.local
+
+# GitHub App 토큰에 workflows 권한이 없어 워크플로 파일은 저장소에 올리지 않는다 (.github/workflows/deploy.yml 참고)
+.github/workflows/
