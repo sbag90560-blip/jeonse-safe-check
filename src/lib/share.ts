@@ -14,7 +14,8 @@ export function buildShareText(input: Inputs, result: Result): string {
   );
   lines.push(`· 내 보증금 ${fmtMan(input.deposit)}`);
   if (input.mortgage > 0) lines.push(`· 근저당 ${fmtMan(input.mortgage)}`);
-  if (input.seniorDeposit > 0) lines.push(`· 선순위 보증금 ${fmtMan(input.seniorDeposit)}`);
+  if (input.houseType === 'house' && input.seniorDeposit > 0)
+    lines.push(`· 선순위 보증금 ${fmtMan(input.seniorDeposit)}`);
   lines.push(`· HUG 보증한도 ${fmtMan(result.limit)}`, '');
   lines.push(result.verdict);
   lines.push(
@@ -199,11 +200,13 @@ export async function makeCardBlob(input: Inputs, result: Result): Promise<Blob 
   });
   y = barY + 108;
 
-  // 숫자 3줄
+  // 숫자 3~5줄
   const rows: Array<[string, string]> = [
     ['HUG가 보는 주택가격', fmtMan(result.housingPrice)],
     ['내 보증금', fmtMan(input.deposit)],
+    ['선순위 채권', fmtMan(result.seniorTotal)],
     ['HUG 보증한도', fmtMan(result.limit)],
+    ['전세가율', fmtPct(result.jeonseRatio)],
   ];
   for (const [label, value] of rows) {
     ctx.fillStyle = '#8B95A1';
@@ -214,11 +217,11 @@ export async function makeCardBlob(input: Inputs, result: Result): Promise<Blob 
     ctx.textAlign = 'right';
     ctx.fillText(value, right, y);
     ctx.textAlign = 'left';
-    y += 62;
+    y += 60;
   }
 
   // 결론 박스
-  y += 14;
+  y += 30;
   const boxH = 128;
   ctx.fillStyle = result.grade === 'safe' ? '#EEF8F3' : result.grade === 'caution' ? '#FFF7EA' : '#FFEFF0';
   roundedRect(ctx, left, y, right - left, boxH, 24);

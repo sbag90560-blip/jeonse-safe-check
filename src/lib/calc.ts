@@ -39,7 +39,10 @@ export function houseTypeLabel(type: Inputs['houseType']): string {
 /** 주택 유형별로 HUG가 먼저 보는 가격 자료가 다르다. */
 export function priceBasisHint(type: Inputs['houseType'], basis: Inputs['priceBasis']): string {
   if (basis === 'market') return 'HUG는 아파트·오피스텔에서 시세를 먼저 봐요. 시세의 90%가 한도 기준이 돼요.';
-  if (type === 'apartment' || type === 'officetel') {
+  if (type === 'officetel') {
+    return '오피스텔은 KB시세가 없으면 국세청 기준시가의 140%를 봐요. 계약서에 주거용 표기가 있어야 보증 대상이에요.';
+  }
+  if (type === 'apartment') {
     return '아파트·오피스텔은 시세가 있으면 시세를 먼저 봐요. 공시가격만 넣으면 140%로 환산해 계산해요.';
   }
   return '빌라·다세대·단독·다가구는 공시가격의 140%를 주택가격으로 봐요.';
@@ -49,7 +52,9 @@ export function computeResult(input: Inputs): Result {
   const multiplier = input.priceBasis === 'official' ? RULES.officialPriceMultiplier : 1;
   const housingPrice = Math.round(input.price * multiplier);
   const collateralValue = Math.round(housingPrice * RULES.collateralRatio);
-  const seniorTotal = input.mortgage + input.seniorDeposit;
+  // 선순위 보증금은 다가구에서만 의미가 있다.
+  const seniorDeposit = input.houseType === 'house' ? input.seniorDeposit : 0;
+  const seniorTotal = input.mortgage + seniorDeposit;
   const limit = Math.max(0, collateralValue - seniorTotal);
   const depositCap =
     input.region === 'capital' ? RULES.depositCapCapital : RULES.depositCapOther;
@@ -69,7 +74,6 @@ export function computeResult(input: Inputs): Result {
     jeonseRatio,
     depositCap,
   });
-
   const failed = checks.some((c) => c.status === 'fail');
   const warned = checks.some((c) => c.status === 'warn');
   let grade: Grade = failed ? 'danger' : warned ? 'caution' : 'safe';
@@ -185,11 +189,11 @@ function buildChecks(input: Inputs, n: Numeric): CheckItem[] {
 
   checks.push({
     id: 'cap',
-    label: '보증 대상 보증금',
+    label: '보증금 한도',
     status: input.deposit <= n.depositCap ? 'pass' : 'fail',
     detail:
       input.deposit <= n.depositCap
-        ? `${input.region === 'capital' ? '수도권 7억' : '그 외 지역 5억'} 원 이내예요.`
+        ? `보증금이 ${input.region === 'capital' ? '수도권 7억' : '그 외 지역 5억'} 원 이내예요.`
         : `HUG 보증 대상은 ${input.region === 'capital' ? '수도권 7억' : '그 외 지역 5억'} 원까지예요. 보증금 ${fmtMan(
             input.deposit,
           )}은 대상이 아니에요.`,

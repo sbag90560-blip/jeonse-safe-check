@@ -1,4 +1,4 @@
-"""로컬 프리뷰에서 화면 흐름과 계산 결과를 확인한다."""
+"""로컬/라이브에서 흐름·계산·공유·외부요청 여부를 확인한다."""
 import asyncio
 import sys
 from pathlib import Path
@@ -6,67 +6,84 @@ from pathlib import Path
 from playwright.async_api import async_playwright
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:4173/jeonse-safe-check/"
-OUT = Path("/workspace/browser")
+OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("/workspace/browser")
+DOWNLOAD_DIR = Path("/workspace/downloads")
 OUT.mkdir(parents=True, exist_ok=True)
+DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+
+async def walk(page, address, house, basis, price_chip, deposit, mortgage_chip=None, deposit_text=None, senior=None):
+    if address is not None:
+        await page.fill("#address", address)
+    await page.get_by_role("radio", name=house).click()
+    await page.get_by_role("button", name="다음").click()
+    if basis != "공시가격":
+        await page.get_by_role("radio", name=basis).click()
+    await page.get_by_role("button", name=price_chip, exact=True).click()
+    await page.get_by_role("button", name="다음").click()
+    if deposit_text:
+        await page.get_by_role("textbox", name="내 보증금").fill(deposit_text)
+    else:
+        await page.get_by_role("button", name=deposit, exact=True).click()
+    if senior:
+        await page.get_by_role("textbox", name="선순위 보증금 합계").fill(senior)
+    await page.get_by_role("button", name="다음").click()
+    if mortgage_chip:
+        await page.get_by_role("button", name=mortgage_chip, exact=True).click()
+    await page.get_by_role("button", name="안전 판독하기").click()
+    await page.wait_for_timeout(500)
 
 
 async def run():
     async with async_playwright() as p:
         browser = await p.chromium.launch()
-        page = await browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
-        errors = []
+        context = await browser.new_context(
+            viewport={"width": 390, "height": 844},
+            device_scale_factor=2,
+            accept_downloads=True,
+        )
+        await context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page = await context.new_page()
+        errors, offsite = [], []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("request", lambda r: offsite.append(r.url) if not r.url.startswith(("http://127.0.0.1", "http://localhost", "data:", "blob:")) else None)
 
         await page.goto(BASE, wait_until="networkidle")
-        await page.screenshot(path=str(OUT / "jeonse-dev-01-input.png"))
+        await page.screenshot(path=str(OUT / "jeonse-01-input.png"))
 
-        # 안전 케이스: 빌라, 공시가격 2억, 보증금 1억 5천, 근저당 없음
-        await page.fill("#address", "구리시 수택동 OO빌라 302호")
-        await page.get_by_role("button", name="다음").click()
-        await page.get_by_role("button", name="2억", exact=True).click()
-        await page.screenshot(path=str(OUT / "jeonse-dev-02-price.png"))
-        await page.get_by_role("button", name="다음").click()
-        await page.get_by_role("button", name="1억 5,000", exact=True).click()
-        await page.get_by_role("button", name="다음").click()
-        await page.screenshot(path=str(OUT / "jeonse-dev-03-mortgage.png"))
-        await page.get_by_role("button", name="안전 판독하기").click()
-        await page.wait_for_timeout(600)
-        await page.screenshot(path=str(OUT / "jeonse-dev-04-safe.png"), full_page=True)
-        text = await page.inner_text(".grade-card")
-        print("=== SAFE CARD ===")
-        print(text)
+        # A. 안전
+        await walk(page, "구리시 수택동 OO빌라 302호", "빌라·다세대", "공시가격", "2억", "1억 5,000", "0")
+        print("A 등급:", await page.inner_text(".grade-pill"), "|", await page.inner_text(".ratio-value"))
+        await page.screenshot(path=str(OUT / "jeonse-02-safe.png"), full_page=True)
 
-        # 위험 케이스: 아파트, 시세 3억, 보증금 2억 7천, 근저당 3천
+        # 결과 텍스트 복사
+        await page.get_by_role("button", name="텍스트 복사").click()
+        await page.wait_for_timeout(300)
+        print("A 복사:", (await page.evaluate("navigator.clipboard.readText()"))[:90].replace("\n", " / "))
+
+        # B. 위험 + 이미지 카드
         await page.get_by_role("button", name="처음부터").click()
-        await page.get_by_role("radio", name="아파트").click()
-        await page.fill("#address", "남양주시 별내동 OO아파트 101동")
-        await page.get_by_role("button", name="다음").click()
-        await page.get_by_role("radio", name="매매시세").click()
-        await page.get_by_role("button", name="3억", exact=True).click()
-        await page.get_by_role("button", name="다음").click()
-        await page.locator(".amount-input").fill("27000")
-        await page.get_by_role("button", name="다음").click()
-        await page.get_by_role("button", name="3,000", exact=True).click()
-        await page.get_by_role("button", name="안전 판독하기").click()
-        await page.wait_for_timeout(600)
-        await page.screenshot(path=str(OUT / "jeonse-dev-05-danger.png"), full_page=True)
-        text = await page.inner_text(".grade-card")
-        print("=== DANGER CARD ===")
-        print(text)
+        await walk(page, "남양주시 별내동 OO아파트 101동", "아파트", "매매시세", "3억", "", "3,000", deposit_text="27000")
+        print("B 등급:", await page.inner_text(".grade-pill"), "|", await page.inner_text(".ratio-value"))
+        await page.screenshot(path=str(OUT / "jeonse-03-danger.png"), full_page=True)
+        async with page.expect_download() as dl:
+            await page.get_by_role("button", name="이미지 카드로 공유").click()
+        download = await dl.value
+        target = DOWNLOAD_DIR / "jeonse-card-test.png"
+        await download.save_as(str(target))
+        print("B 카드:", target, target.stat().st_size, "bytes")
+
+        # C. 다가구 주의
+        await page.get_by_role("button", name="처음부터").click()
+        await walk(page, "구리시 인창동 OO다가구", "단독·다가구", "공시가격", "2억", "", "3,000", deposit_text="15000", senior="3000")
+        print("C 등급:", await page.inner_text(".grade-pill"), "|", await page.inner_text(".ratio-value"))
         checks = await page.inner_text(".check-list")
-        print("=== CHECKS ===")
-        print(checks)
+        print("C 체크:", " / ".join(line for line in checks.split("\n") if line.strip())[:400])
+        await page.screenshot(path=str(OUT / "jeonse-04-caution.png"), full_page=True)
 
-        # 복사 버튼
-        await page.get_by_role("button", name="전체 복사").click()
-        await page.wait_for_timeout(400)
-        print("TOAST:", await page.inner_text(".toast") if await page.locator(".toast").count() else "none")
-        clip = await page.evaluate("navigator.clipboard.readText().catch(() => 'no-clipboard')")
-        print("CLIPBOARD HEAD:", str(clip)[:160])
-
-        print("=== CONSOLE ERRORS ===")
-        print(errors or "none")
+        print("외부 요청:", offsite or "없음")
+        print("콘솔 오류:", errors or "없음")
         await browser.close()
 
 

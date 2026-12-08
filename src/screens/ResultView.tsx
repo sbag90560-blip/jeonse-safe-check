@@ -128,7 +128,9 @@ export function ResultView({ inputs, result, clauses, onEdit, onRestart }: Props
               선순위 채권
               <span className="kv-sub">
                 근저당 {fmtMan(inputs.mortgage)}
-                {inputs.seniorDeposit > 0 ? ` + 다른 세입자 ${fmtMan(inputs.seniorDeposit)}` : ''}
+                {inputs.houseType === 'house' && inputs.seniorDeposit > 0
+                  ? ` + 다른 세입자 ${fmtMan(inputs.seniorDeposit)}`
+                  : ''}
               </span>
             </dt>
             <dd>{fmtMan(result.seniorTotal)}</dd>
