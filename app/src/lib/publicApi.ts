@@ -174,8 +174,8 @@ function dataGoKrError(body: Json): ApiError | null {
   const msg = String(header.returnAuthMsg ?? header.errMsg ?? '');
   const code = String(header.returnReasonCode ?? header.resultCode ?? '');
   if (!msg && !code) return null;
-  // 정상 응답: resultCode 00 / resultMsg NORMAL SERVICE.
-  if (code === '00' || code === '0' || /NORMAL/i.test(msg)) return null;
+  // 정상 응답: resultCode 00·000, resultMsg NORMAL SERVICE. / OK
+  if (/^0+$/.test(code) || /NORMAL|^OK$/i.test(msg)) return null;
   if (code === '30' || msg.includes('SERVICE_KEY')) {
     return new ApiError(
       'auth',
@@ -369,8 +369,11 @@ async function fetchTradeMonth(
   dealYm: string,
 ): Promise<Trade[]> {
   const service = TRADE_SERVICE[type][kind];
+  // data.go.kr 오퍼레이션 이름은 서비스 이름 앞에 get을 붙인다 (예: RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev).
+  // get을 빼면 게이트웨이가 '서비스가 없거나 폐기됨(코드 12)'으로 거절한다.
+  const operation = `get${service}`;
   const url = withServiceKey(
-    `${DATA_BASE}/${service}/${service}?LAWD_CD=${sigunguCd}&DEAL_YMD=${dealYm}&numOfRows=100&pageNo=1&_type=json`,
+    `${DATA_BASE}/${service}/${operation}?LAWD_CD=${sigunguCd}&DEAL_YMD=${dealYm}&numOfRows=100&pageNo=1&_type=json`,
     key,
   );
   const body = await dataGoKrJson(url);
