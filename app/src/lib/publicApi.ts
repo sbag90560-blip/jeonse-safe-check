@@ -633,6 +633,7 @@ export async function fetchOfficialPrice(
   addr: AddrInfo,
   type: HouseType,
   keys: ApiKeys,
+  opts: { dong?: string; ho?: string } = {},
 ): Promise<PriceRow[]> {
   if (type === 'officetel') {
     throw new ApiError('unsupported', '오피스텔은 공시가격이 없어요. 매매시세를 넣어 주세요.');
@@ -642,43 +643,64 @@ export async function fetchOfficialPrice(
   }
   if (!hasVworldKey(keys)) throw new ApiError('no-key', '브이월드 인증키가 필요해요.');
 
+  // 공시가격은 매년 1월 1일 기준이에요. 올해 기준으로 먼저 찾고, 없으면 작년 것을 본다.
+  const thisYear = new Date().getFullYear();
+  const years = [thisYear, thisYear - 1];
+
   if (type === 'house') {
-    const rows = await vworldCall(
-      'getIndvdHousingPriceAttr',
-      { pnu: addr.pnu, stdrYear: String(new Date().getFullYear() - 1) },
-      keys,
-    );
-    return rows
-      .map((row) => ({
-        label: '개별주택가격',
-        price: Math.round(num(pick(row, ['housePc', 'pblntfPc'])) / 10000),
-        year: num(pick(row, ['stdrYear'])),
-        area: num(pick(row, ['buldCalcTotAr', 'buldAllTotAr'])),
-        dongNm: '',
-        hoNm: '',
-        source: 'vworld' as const,
-      }))
-      .filter((row) => row.price > 0);
+    for (const year of years) {
+      const rows = await vworldCall(
+        'getIndvdHousingPriceAttr',
+        { pnu: addr.pnu, stdrYear: String(year) },
+        keys,
+      );
+      const mapped = rows
+        .map((row) => ({
+          label: '개별주택가격',
+          price: Math.round(num(pick(row, ['housePc', 'pblntfPc'])) / 10000),
+          year: num(pick(row, ['stdrYear'])),
+          area: num(pick(row, ['buldCalcTotAr', 'buldAllTotAr'])),
+          dongNm: '',
+          hoNm: '',
+          source: 'vworld' as const,
+        }))
+        .filter((row) => row.price > 0);
+      if (mapped.length > 0) return mapped;
+    }
+    return [];
   }
 
-  const rows = await vworldCall('getApartHousingPriceAttr', { pnu: addr.pnu }, keys);
-  return rows
-    .map((row) => {
-      const dong = str(pick(row, ['dongNm']));
-      const ho = str(pick(row, ['hoNm']));
-      const aptName = str(pick(row, ['aphusNm']));
-      const label = [aptName, dong && `${dong}동`, ho && `${ho}호`].filter(Boolean).join(' ');
-      return {
-        label: label || '공동주택가격',
-        price: Math.round(num(pick(row, ['pblntfPc'])) / 10000),
-        year: num(pick(row, ['stdrYear'])),
-        area: num(pick(row, ['prvuseAr'])),
-        dongNm: dong,
-        hoNm: ho,
-        source: 'vworld' as const,
-      };
-    })
-    .filter((row) => row.price > 0);
+  // 호를 모르면 한 단지의 호 목록(수천 건)이 와서 의미가 없어요. 동·호가 있을 때만 호별로 찾는다.
+  const wantDong = digitsOnly(opts.dong ?? '');
+  const wantHo = digitsOnly(opts.ho ?? '');
+  if (!wantDong && !wantHo) return [];
+
+  const params: Record<string, string> = { pnu: addr.pnu };
+  if (wantDong) params.dongNm = wantDong;
+  if (wantHo) params.hoNm = wantHo;
+
+  for (const year of years) {
+    const rows = await vworldCall('getApartHousingPriceAttr', { ...params, stdrYear: String(year) }, keys);
+    const mapped = rows
+      .map((row) => {
+        const dong = str(pick(row, ['dongNm']));
+        const ho = str(pick(row, ['hoNm']));
+        const aptName = str(pick(row, ['aphusNm']));
+        const label = [aptName, dong && `${dong}동`, ho && `${ho}호`].filter(Boolean).join(' ');
+        return {
+          label: label || '공동주택가격',
+          price: Math.round(num(pick(row, ['pblntfPc'])) / 10000),
+          year: num(pick(row, ['stdrYear'])),
+          area: num(pick(row, ['prvuseAr'])),
+          dongNm: dong,
+          hoNm: ho,
+          source: 'vworld' as const,
+        };
+      })
+      .filter((row) => row.price > 0);
+    if (mapped.length > 0) return mapped;
+  }
+  return [];
 }
 
 /** 단독·다가구에서 참고용 토지 공시지가(원/㎡). */

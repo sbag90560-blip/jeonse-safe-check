@@ -246,7 +246,7 @@ export default function App() {
 
     if (hasVworldKey(keys)) {
       try {
-        next.push(...(await fetchOfficialPrice(addr, type, keys)));
+        next.push(...(await fetchOfficialPrice(addr, type, keys, { dong: inputs.dong, ho: inputs.ho })));
         if (type === 'house') landPrice = await fetchLandPrice(addr, keys);
       } catch (error) {
         message = error instanceof ApiError ? error.message : '공시가격을 불러오지 못했어요.';
@@ -334,6 +334,19 @@ export default function App() {
     if (myPrice) return null;
     return (prices ?? []).find((row) => row.label === '건축물대장 주택가격')?.price ?? null;
   }, [myPrice, prices]);
+
+  /* 동·호를 넣고 빼면 그 호수 공시가격을 다시 찾는다 (0.8초 쉬었다가 한 번). */
+  const dongHo = `${inputs.dong}|${inputs.ho}`;
+  useEffect(() => {
+    const addr = inputs.addr;
+    if (!addr) return;
+    if (!inputs.dong.trim() && !inputs.ho.trim()) return;
+    const timer = window.setTimeout(() => {
+      void loadPrices(addr, inputs.houseType, building);
+    }, 800);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dongHo]);
 
   useEffect(() => {
     const value = myPrice?.price ?? fallbackPrice;

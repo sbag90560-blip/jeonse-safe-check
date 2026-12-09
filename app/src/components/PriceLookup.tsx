@@ -85,7 +85,9 @@ export function PriceLookup({ rows, land, loading, error, houseType, myRow, onRe
         <p className="auto-hint">
           {houseType === 'officetel'
             ? '오피스텔은 공시가격이 없어요. 매매시세를 넣어 주세요.'
-            : '지번으로 공시가격을 찾아 드려요.'}
+            : houseType === 'house'
+              ? '지번으로 개별주택 공시가격을 찾아 드려요.'
+              : '동·호를 넣으면 그 호수 공시가격을 찾아 집값에 넣어 드려요.'}
         </p>
       )}
     </div>
