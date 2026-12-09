@@ -1,21 +1,17 @@
-import { useState } from 'react';
 import { fmtMan } from '../lib/format';
-import {
-  ApiError,
-  fetchTrades,
-  hasDataKey,
-  type ApiKeys,
-  type Trade,
-} from '../lib/publicApi';
-import type { AddrInfo, HouseType } from '../lib/types';
+import type { Trade } from '../lib/publicApi';
 
 interface Props {
-  addr: AddrInfo;
-  houseType: HouseType;
-  keys: ApiKeys;
+  trades: Trade[] | null;
+  months: number;
+  loading: boolean;
+  error: string | null;
+  /** 같은 법정동·건물만 먼저 보여 주려고 쓴다 */
+  dongName: string;
+  buildingName: string;
+  onReload: (months?: number) => void;
   onApplyPrice: (price: number) => void;
   onApplyDeposit: (deposit: number) => void;
-  onNeedKey: () => void;
 }
 
 const normalize = (value: string) => value.replace(/[\s()·]/g, '');
@@ -30,33 +26,19 @@ const median = (values: number[]): number => {
 const dateLabel = (trade: Trade) =>
   `${String(trade.year).slice(2)}.${String(trade.month).padStart(2, '0')}.${String(trade.day).padStart(2, '0')}`;
 
-export function TradeLookup({ addr, houseType, keys, onApplyPrice, onApplyDeposit, onNeedKey }: Props) {
-  const [trades, setTrades] = useState<Trade[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [months, setMonths] = useState(3);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async (nextMonths = months) => {
-    if (!hasDataKey(keys)) {
-      onNeedKey();
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const rows = await fetchTrades(addr, houseType, keys, nextMonths);
-      setTrades(rows);
-      setMonths(nextMonths);
-    } catch (err) {
-      setTrades(null);
-      setError(err instanceof ApiError ? err.message : '실거래가를 불러오지 못했어요.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const dong = normalize(addr.dongName);
-  const buildingName = normalize(addr.buildingName);
+export function TradeLookup({
+  trades,
+  months,
+  loading,
+  error,
+  dongName,
+  buildingName,
+  onReload,
+  onApplyPrice,
+  onApplyDeposit,
+}: Props) {
+  const dong = normalize(dongName);
+  const building = normalize(buildingName);
 
   const rows = (trades ?? []).filter((trade) => {
     if (!dong) return true;
@@ -64,7 +46,7 @@ export function TradeLookup({ addr, houseType, keys, onApplyPrice, onApplyDeposi
     return name.length === 0 || name.includes(dong) || dong.includes(name);
   });
   const nameMatches = rows.filter(
-    (trade) => buildingName.length >= 2 && normalize(trade.name).includes(buildingName),
+    (trade) => building.length >= 2 && normalize(trade.name).includes(building),
   );
   const ordered = [...nameMatches, ...rows.filter((trade) => !nameMatches.includes(trade))];
   const shown = ordered.slice(0, 6);
@@ -78,18 +60,22 @@ export function TradeLookup({ addr, houseType, keys, onApplyPrice, onApplyDeposi
   return (
     <div className="auto">
       <div className="auto-head">
-        <span className="auto-title">실거래가로 채우기</span>
-        <button type="button" className="auto-button" onClick={() => run()} disabled={loading}>
-          {loading ? '찾는 중…' : trades ? '다시 찾기' : '찾기'}
+        <span className="auto-title">실거래가</span>
+        <button type="button" className="auto-button" onClick={() => onReload()} disabled={loading}>
+          {loading ? '불러오는 중…' : trades ? '다시 찾기' : '찾기'}
         </button>
       </div>
 
       {error && <p className="auto-error">{error}</p>}
 
-      {trades && trades.length === 0 && (
+      {trades && trades.length === 0 && !error && (
         <div className="auto-empty">
           <p>최근 {months}개월에 거래 기록이 없어요.</p>
-          <button type="button" className="text-button" onClick={() => run(months === 3 ? 6 : 12)}>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => onReload(months === 3 ? 6 : 12)}
+          >
             {months === 3 ? '6개월로 늘리기' : '12개월로 늘리기'}
           </button>
         </div>
@@ -112,7 +98,10 @@ export function TradeLookup({ addr, houseType, keys, onApplyPrice, onApplyDeposi
                   : 0;
               const matched = nameMatches.includes(trade);
               return (
-                <li key={`${trade.kind}-${index}-${trade.year}${trade.month}${trade.day}-${trade.price}`} className="trade-row">
+                <li
+                  key={`${trade.kind}-${index}-${trade.year}${trade.month}${trade.day}-${trade.price}`}
+                  className="trade-row"
+                >
                   <div className="trade-main">
                     <span className="trade-name">
                       {trade.name || trade.jibun || '거래'}
@@ -141,17 +130,15 @@ export function TradeLookup({ addr, houseType, keys, onApplyPrice, onApplyDeposi
           </ul>
           <p className="auto-foot">
             국토교통부 실거래가 · 최근 {months}개월 ·{' '}
-            {basePrice > 0 ? `같은 건물 매매 중위 ${fmtMan(basePrice)} 기준` : '전세가율은 매매 거래가 있을 때만 보여요'}
+            {basePrice > 0
+              ? `같은 건물 매매 중위 ${fmtMan(basePrice)} 기준`
+              : '전세가율은 매매 거래가 있을 때만 보여요'}
           </p>
         </>
       )}
 
       {!trades && !loading && !error && (
-        <p className="auto-hint">
-          {hasDataKey(keys)
-            ? '같은 법정동·건물의 최근 거래를 찾아 드려요.'
-            : '공공 API 키를 넣으면 실거래가를 자동으로 찾아요.'}
-        </p>
+        <p className="auto-hint">같은 법정동·건물의 최근 거래를 찾아 드려요.</p>
       )}
     </div>
   );

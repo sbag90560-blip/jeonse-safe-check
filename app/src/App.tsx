@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AddressSearch } from './components/AddressSearch';
-import { ApiKeyPanel } from './components/ApiKeyPanel';
 import { BuildingCheck } from './components/BuildingCheck';
 import { CurrencyField } from './components/CurrencyField';
 import { HouseTypePicker } from './components/HouseTypePicker';
@@ -12,12 +11,17 @@ import { fmtMan } from './lib/format';
 import { regionFromBcode } from './lib/pnu';
 import {
   ApiError,
+  envKeys,
   fetchBuilding,
-  hasDataKey,
-  loadKeys,
-  saveKeys,
+  fetchLandPrice,
+  fetchOfficialPrice,
+  fetchTrades,
+  findMyPrice,
+  hasVworldKey,
   type ApiKeys,
   type BuildingSummary,
+  type PriceRow,
+  type Trade,
 } from './lib/publicApi';
 import { ResultView } from './screens/ResultView';
 import type { AddrInfo, HouseType, Inputs, PriceBasis, Region } from './lib/types';
@@ -106,6 +110,8 @@ const INITIAL: Inputs = {
   address: '',
   addr: null,
   houseType: 'villa',
+  dong: '',
+  ho: '',
   region: 'capital',
   priceBasis: 'official',
   price: 0,
@@ -120,12 +126,24 @@ export default function App() {
   const [showResult, setShowResult] = useState(false);
   const [inputs, setInputs] = useState<Inputs>(INITIAL);
   const [regionTouched, setRegionTouched] = useState(false);
-  const [keys, setKeys] = useState<ApiKeys>(loadKeys);
-  const [keysOpen, setKeysOpen] = useState(false);
+  const [keys] = useState<ApiKeys>(envKeys);
   const [building, setBuilding] = useState<BuildingSummary | null>(null);
   const [buildingLoading, setBuildingLoading] = useState(false);
   const [buildingError, setBuildingError] = useState<string | null>(null);
+  const [trades, setTrades] = useState<Trade[] | null>(null);
+  const [tradeMonths, setTradeMonths] = useState(3);
+  const [tradeLoading, setTradeLoading] = useState(false);
+  const [tradeError, setTradeError] = useState<string | null>(null);
+  const [prices, setPrices] = useState<PriceRow[] | null>(null);
+  const [priceLoading, setPriceLoading] = useState(false);
+  const [priceError, setPriceError] = useState<string | null>(null);
+  const [land, setLand] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  /** 주소·유형이 바뀔 때마다 늘어난다. 늦게 온 응답은 버린다. */
+  const lookupRef = useRef(0);
+  /** 공시가격이 자동으로 넣은 집값인지 (사용자가 고친 값을 덮어쓰지 않으려고) */
+  const autoPriceRef = useRef<number | null>(null);
 
   const result = useMemo(() => computeResult(inputs, building), [inputs, building]);
   const clauses = useMemo(
@@ -147,8 +165,119 @@ export default function App() {
       const nextRegion = !regionTouched && detected ? detected : prev.region;
       return { ...prev, address: value, addr: null, region: nextRegion };
     });
+    resetLookups();
+  };
+
+  const resetLookups = () => {
+    lookupRef.current += 1;
     setBuilding(null);
     setBuildingError(null);
+    setTrades(null);
+    setTradeError(null);
+    setTradeMonths(3);
+    setPrices(null);
+    setPriceError(null);
+    setLand(null);
+    autoPriceRef.current = null;
+  };
+
+  const loadBuilding = async (addr: AddrInfo, ticket: number) => {
+    setBuildingLoading(true);
+    setBuildingError(null);
+    try {
+      const summary = await fetchBuilding(addr, keys);
+      if (ticket === lookupRef.current) setBuilding(summary);
+      return summary;
+    } catch (error) {
+      if (ticket === lookupRef.current) {
+        setBuilding(null);
+        setBuildingError(error instanceof ApiError ? error.message : '건축물대장을 확인하지 못했어요.');
+      }
+      return null;
+    } finally {
+      if (ticket === lookupRef.current) setBuildingLoading(false);
+    }
+  };
+
+  const loadTrades = async (addr: AddrInfo, type: HouseType, months = 3, ticket = lookupRef.current) => {
+    setTradeLoading(true);
+    setTradeError(null);
+    try {
+      const rows = await fetchTrades(addr, type, keys, months);
+      if (ticket === lookupRef.current) {
+        setTrades(rows);
+        setTradeMonths(months);
+      }
+    } catch (error) {
+      if (ticket === lookupRef.current) {
+        setTrades(null);
+        setTradeError(error instanceof ApiError ? error.message : '실거래가를 불러오지 못했어요.');
+      }
+    } finally {
+      if (ticket === lookupRef.current) setTradeLoading(false);
+    }
+  };
+
+  const loadPrices = async (
+    addr: AddrInfo,
+    type: HouseType,
+    summary: BuildingSummary | null,
+    ticket = lookupRef.current,
+  ) => {
+    setPriceLoading(true);
+    setPriceError(null);
+    const next: PriceRow[] = [];
+    let message: string | null = null;
+    let landPrice: number | null = null;
+
+    if (summary?.housePrice) {
+      next.push({
+        label: '건축물대장 주택가격',
+        price: summary.housePrice,
+        year: Number((summary.housePriceDay || '').slice(0, 4)) || 0,
+        area: 0,
+        dongNm: '',
+        hoNm: '',
+        source: 'data',
+      });
+    }
+
+    if (hasVworldKey(keys)) {
+      try {
+        next.push(...(await fetchOfficialPrice(addr, type, keys)));
+        if (type === 'house') landPrice = await fetchLandPrice(addr, keys);
+      } catch (error) {
+        message = error instanceof ApiError ? error.message : '공시가격을 불러오지 못했어요.';
+      }
+    } else if (next.length === 0) {
+      message = '공시가격은 브이월드 인증키가 있어야 찾을 수 있어요.';
+    }
+
+    if (ticket !== lookupRef.current) return;
+    const seen = new Set<string>();
+    setPrices(
+      next
+        .filter((row) => {
+          const key = `${row.label}-${row.price}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .sort((a, b) => b.price - a.price),
+    );
+    setLand(landPrice);
+    setPriceError(message);
+    setPriceLoading(false);
+  };
+
+  /** 주소를 고르면 건축물대장 → 실거래가 → 공시가격을 차례대로 알아서 불러온다. */
+  const autoLookup = async (addr: AddrInfo, type: HouseType) => {
+    const ticket = lookupRef.current;
+    const summary = await loadBuilding(addr, ticket);
+    if (ticket !== lookupRef.current) return;
+    await loadTrades(addr, type, 3, ticket);
+    if (ticket !== lookupRef.current) return;
+    await loadPrices(addr, type, summary, ticket);
   };
 
   const onAddressSelect = (addr: AddrInfo, suggestedType: HouseType | null) => {
@@ -158,50 +287,55 @@ export default function App() {
       addr.buildingName && base && !base.includes(addr.buildingName)
         ? `${base} (${addr.buildingName})`
         : base || addr.jibunAddress;
+    const type = suggestedType ?? inputs.houseType;
 
     setInputs((prev) => ({
       ...prev,
       address: label,
       addr,
-      houseType: suggestedType ?? prev.houseType,
+      houseType: type,
       region: !regionTouched && detected ? detected : prev.region,
     }));
-    setBuilding(null);
-    setBuildingError(null);
+    resetLookups();
+    void autoLookup(addr, type);
     if (suggestedType === 'apartment') flash('아파트 단지로 잡았어요. 다르면 바꿔 주세요.');
   };
 
-  const loadBuilding = async (addr: AddrInfo) => {
-    if (!hasDataKey(keys)) {
-      setKeysOpen(true);
-      return;
-    }
-    setBuildingLoading(true);
-    setBuildingError(null);
-    try {
-      const summary = await fetchBuilding(addr, keys);
-      setBuilding(summary);
-    } catch (error) {
-      setBuilding(null);
-      setBuildingError(
-        error instanceof ApiError ? error.message : '건축물대장을 확인하지 못했어요.',
-      );
-    } finally {
-      setBuildingLoading(false);
-    }
+  /** 주택 유형을 바꾸면 실거래가와 공시가격만 새 유형으로 다시 받는다. */
+  const changeHouseType = (type: HouseType) => {
+    update('houseType', type);
+    const addr = inputs.addr;
+    if (!addr) return;
+    lookupRef.current += 1;
+    void (async () => {
+      const ticket = lookupRef.current;
+      await loadTrades(addr, type, 3, ticket);
+      if (ticket !== lookupRef.current) return;
+      await loadPrices(addr, type, building, ticket);
+    })();
   };
 
-  const applyKeys = (next: ApiKeys) => {
-    setKeys(next);
-    saveKeys(next);
-    flash('공공 API 키를 저장했어요');
+  const setPriceManually = (value: number) => {
+    autoPriceRef.current = null;
+    update('price', value);
   };
 
-  const openKeys = () => {
-    setKeysOpen(true);
-    setStep(0);
-    window.scrollTo({ top: document.body.scrollHeight });
+  const applyPriceFromLookup = (value: number) => {
+    autoPriceRef.current = value;
+    setInputs((prev) => ({ ...prev, price: value, priceBasis: 'official' }));
+    flash(`공시가격 ${fmtMan(value)}을 넣었어요`);
   };
+
+  const myPrice = useMemo(() => findMyPrice(prices, inputs.dong, inputs.ho), [prices, inputs.dong, inputs.ho]);
+
+  useEffect(() => {
+    if (!myPrice) return;
+    setInputs((prev) => {
+      if (prev.price > 0 && autoPriceRef.current !== prev.price) return prev;
+      return { ...prev, price: myPrice.price, priceBasis: 'official' };
+    });
+    autoPriceRef.current = myPrice.price;
+  }, [myPrice]);
 
   const canNext =
     step === 0 ? true : step === 1 ? inputs.price > 0 : step === 2 ? inputs.deposit > 0 : true;
@@ -231,8 +365,7 @@ export default function App() {
   const restart = () => {
     setInputs(INITIAL);
     setRegionTouched(false);
-    setBuilding(null);
-    setBuildingError(null);
+    resetLookups();
     setStep(0);
     setShowResult(false);
     window.scrollTo({ top: 0 });
@@ -304,22 +437,49 @@ export default function App() {
                 />
                 <div className="divider" />
                 <p className="field-label is-plain">주택 유형</p>
-                <HouseTypePicker
-                  value={inputs.houseType}
-                  onChange={(value: HouseType) => update('houseType', value)}
-                />
+                <HouseTypePicker value={inputs.houseType} onChange={changeHouseType} />
+
+                {inputs.addr && inputs.houseType !== 'house' && (
+                  <div className="dongho">
+                    <div className="row-head">
+                      <p className="field-label is-plain">동 · 호</p>
+                      <span className="row-note">공시가격이 호수마다 달라요</span>
+                    </div>
+                    <div className="dongho-row">
+                      <input
+                        className="text-input"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        aria-label="동"
+                        placeholder="101동"
+                        value={inputs.dong}
+                        onChange={(event) => update('dong', event.target.value)}
+                      />
+                      <input
+                        className="text-input"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        aria-label="호"
+                        placeholder="1203호"
+                        value={inputs.ho}
+                        onChange={(event) => update('ho', event.target.value)}
+                      />
+                    </div>
+                    <p className="inline-hint">숫자만 넣어도 돼요. 찾은 공시가격은 집값에 바로 들어가요.</p>
+                  </div>
+                )}
               </div>
 
               {inputs.addr && (
                 <div className="card">
                   <BuildingCheck
                     addr={inputs.addr}
-                    keys={keys}
                     building={building}
                     loading={buildingLoading}
                     error={buildingError}
-                    onFetch={() => inputs.addr && loadBuilding(inputs.addr)}
-                    onNeedKey={openKeys}
+                    onFetch={() => inputs.addr && loadBuilding(inputs.addr, lookupRef.current)}
                   />
                 </div>
               )}
@@ -358,13 +518,6 @@ export default function App() {
                   </p>
                 )}
               </div>
-
-              <ApiKeyPanel
-                keys={keys}
-                open={keysOpen}
-                onToggle={() => setKeysOpen((prev) => !prev)}
-                onSave={applyKeys}
-              />
             </div>
           ) : step === 1 ? (
             <div className="step">
@@ -397,7 +550,7 @@ export default function App() {
                 <CurrencyField
                   label="금액"
                   value={inputs.price}
-                  onChange={(value) => update('price', value)}
+                  onChange={setPriceManually}
                   chips={PRICE_CHIPS}
                   hint="모르면 공시가격을 먼저 넣어 보세요"
                 />
@@ -410,10 +563,18 @@ export default function App() {
                 {inputs.addr ? (
                   <>
                     <TradeLookup
-                      addr={inputs.addr}
-                      houseType={inputs.houseType}
-                      keys={keys}
+                      trades={trades}
+                      months={tradeMonths}
+                      loading={tradeLoading}
+                      error={tradeError}
+                      dongName={inputs.addr.dongName}
+                      buildingName={inputs.addr.buildingName}
+                      onReload={(months) =>
+                        inputs.addr &&
+                        loadTrades(inputs.addr, inputs.houseType, months ?? tradeMonths)
+                      }
                       onApplyPrice={(price) => {
+                        autoPriceRef.current = price;
                         setInputs((prev) => ({ ...prev, price, priceBasis: 'market' }));
                         flash(`매매 시세 ${fmtMan(price)}을 넣었어요`);
                       }}
@@ -421,19 +582,19 @@ export default function App() {
                         setInputs((prev) => ({ ...prev, deposit }));
                         flash(`보증금 ${fmtMan(deposit)}을 넣었어요`);
                       }}
-                      onNeedKey={openKeys}
                     />
                     <div className="divider" />
                     <PriceLookup
-                      addr={inputs.addr}
+                      rows={prices}
+                      land={land}
+                      loading={priceLoading}
+                      error={priceError}
                       houseType={inputs.houseType}
-                      keys={keys}
-                      building={building}
-                      onApply={(price) => {
-                        setInputs((prev) => ({ ...prev, price, priceBasis: 'official' }));
-                        flash(`공시가격 ${fmtMan(price)}을 넣었어요`);
-                      }}
-                      onNeedKey={openKeys}
+                      myRow={myPrice}
+                      onReload={() =>
+                        inputs.addr && loadPrices(inputs.addr, inputs.houseType, building)
+                      }
+                      onApply={applyPriceFromLookup}
                     />
                   </>
                 ) : (

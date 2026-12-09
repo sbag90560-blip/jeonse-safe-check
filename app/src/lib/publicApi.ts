@@ -575,7 +575,11 @@ export interface PriceRow {
   year: number;
   /** 전용면적 ㎡ */
   area: number;
-  source: 'vworld';
+  /** 동 이름 (브이월드가 주는 값, 예: 101) */
+  dongNm: string;
+  /** 호 이름 (예: 1203) */
+  hoNm: string;
+  source: 'vworld' | 'data';
 }
 
 const VWORLD_BASE = 'https://api.vworld.kr/ned/data';
@@ -647,6 +651,8 @@ export async function fetchOfficialPrice(
         price: Math.round(num(pick(row, ['housePc', 'pblntfPc'])) / 10000),
         year: num(pick(row, ['stdrYear'])),
         area: num(pick(row, ['buldCalcTotAr', 'buldAllTotAr'])),
+        dongNm: '',
+        hoNm: '',
         source: 'vworld' as const,
       }))
       .filter((row) => row.price > 0);
@@ -664,6 +670,8 @@ export async function fetchOfficialPrice(
         price: Math.round(num(pick(row, ['pblntfPc'])) / 10000),
         year: num(pick(row, ['stdrYear'])),
         area: num(pick(row, ['prvuseAr'])),
+        dongNm: dong,
+        hoNm: ho,
         source: 'vworld' as const,
       };
     })
@@ -671,8 +679,7 @@ export async function fetchOfficialPrice(
 }
 
 /** 단독·다가구에서 참고용 토지 공시지가(원/㎡). */
-export async function fetchLandPrice(addr: AddrInfo, keys: ApiKeys): Promise<number | null> {
-  if (!addr.pnu || !hasVworldKey(keys)) return null;
+export async function fetchLandPrice(addr: AddrInfo, keys: ApiKeys): Promise<number | null> {  if (!addr.pnu || !hasVworldKey(keys)) return null;
   try {
     const rows = await vworldCall(
       'getIndvdLandPriceAttr',
@@ -684,4 +691,21 @@ export async function fetchLandPrice(addr: AddrInfo, keys: ApiKeys): Promise<num
   } catch {
     return null;
   }
+}
+
+const digitsOnly = (value: string) => value.replace(/[^\d]/g, '');
+
+/**
+ * 사용자가 넣은 동·호와 맞는 공시가격 행을 찾는다.
+ * '101동'이든 '101'이든 되고, 호가 비어 있으면(호별 가격을 못 고르면) 매칭하지 않는다.
+ */
+export function findMyPrice(rows: PriceRow[] | null, dong: string, ho: string): PriceRow | null {
+  if (!rows || rows.length === 0) return null;
+  const wantHo = digitsOnly(ho);
+  if (!wantHo) return null;
+  const sameHo = rows.filter((row) => row.hoNm && digitsOnly(row.hoNm) === wantHo);
+  if (sameHo.length === 0) return null;
+  const wantDong = digitsOnly(dong);
+  if (!wantDong) return sameHo[0];
+  return sameHo.find((row) => !row.dongNm || digitsOnly(row.dongNm) === wantDong) ?? null;
 }

@@ -38,6 +38,10 @@ export interface Inputs {
   /** 주소 검색으로 확인한 법정동 정보 (직접 입력이면 null) */
   addr: AddrInfo | null;
   houseType: HouseType;
+  /** 공동주택 동 (예: 101동). 숫자만 넣어도 된다 */
+  dong: string;
+  /** 공동주택 호 (예: 1203호). 숫자만 넣어도 된다 */
+  ho: string;
   /** 수도권 여부 (HUG 보증금 한도 7억 / 그 외 5억) */
   region: Region;
   priceBasis: PriceBasis;

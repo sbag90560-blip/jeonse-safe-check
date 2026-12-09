@@ -1259,6 +1259,32 @@ input {
   white-space: nowrap;
 }
 
+.trade-badge.is-mine {
+  background: var(--blue);
+  color: #fff;
+}
+
+.trade-row.is-mine {
+  background: var(--blue-weak);
+  border-radius: 12px;
+  padding: 10px 8px;
+}
+
+.dongho {
+  margin-top: 14px;
+}
+
+.dongho-row {
+  display: flex;
+  gap: 8px;
+}
+
+.dongho-row .text-input {
+  flex: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .trade-badge {
   display: inline-block;
   margin-left: 6px;

@@ -1,44 +1,22 @@
 import { formatDay } from '../lib/calc';
 import { fmtMan } from '../lib/format';
-import { hasDataKey, type ApiKeys, type BuildingSummary } from '../lib/publicApi';
+import type { BuildingSummary } from '../lib/publicApi';
 import type { AddrInfo } from '../lib/types';
 
 interface Props {
   addr: AddrInfo;
-  keys: ApiKeys;
   building: BuildingSummary | null;
   loading: boolean;
   error: string | null;
   onFetch: () => void;
-  onNeedKey: () => void;
 }
 
-export function BuildingCheck({ addr, keys, building, loading, error, onFetch, onNeedKey }: Props) {
-  if (!hasDataKey(keys)) {
-    return (
-      <div className="auto">
-        <div className="auto-head">
-          <span className="auto-title">건축물대장 확인</span>
-          <button type="button" className="auto-button" onClick={onNeedKey}>
-            키 설정
-          </button>
-        </div>
-        <p className="auto-hint">
-          공공 API 키를 넣으면 위반건축물·주용도·사용승인일을 자동으로 확인해요. 지금은{' '}
-          <a className="inline-link" href="https://cloud.eais.go.kr/" target="_blank" rel="noopener noreferrer">
-            세움터
-          </a>
-          에서 열람할 수 있어요.
-        </p>
-      </div>
-    );
-  }
-
+export function BuildingCheck({ addr, building, loading, error, onFetch }: Props) {
   if (!addr.bun) {
     return (
       <div className="auto">
         <div className="auto-head">
-          <span className="auto-title">건축물대장 확인</span>
+          <span className="auto-title">건축물대장</span>
         </div>
         <p className="auto-hint">지번이 있는 주소로 검색하면 건축물대장을 확인할 수 있어요.</p>
       </div>
@@ -48,9 +26,9 @@ export function BuildingCheck({ addr, keys, building, loading, error, onFetch, o
   return (
     <div className="auto">
       <div className="auto-head">
-        <span className="auto-title">건축물대장 확인</span>
+        <span className="auto-title">건축물대장</span>
         <button type="button" className="auto-button" onClick={onFetch} disabled={loading}>
-          {loading ? '확인 중…' : building ? '다시 확인' : '확인'}
+          {loading ? '불러오는 중…' : building ? '다시 확인' : '확인'}
         </button>
       </div>
 
