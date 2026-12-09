@@ -10,7 +10,7 @@ interface Props {
   dongName: string;
   buildingName: string;
   onReload: (months?: number) => void;
-  onApplyPrice: (price: number) => void;
+  onApplyPrice: (trade: Trade) => void;
   onApplyDeposit: (deposit: number) => void;
 }
 
@@ -119,7 +119,7 @@ export function TradeLookup({
                     <button
                       type="button"
                       className="trade-apply"
-                      onClick={() => (isRent ? onApplyDeposit(trade.price) : onApplyPrice(trade.price))}
+                      onClick={() => (isRent ? onApplyDeposit(trade.price) : onApplyPrice(trade))}
                     >
                       {isRent ? '보증금에 넣기' : '집값에 넣기'}
                     </button>

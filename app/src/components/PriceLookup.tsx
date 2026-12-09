@@ -12,7 +12,7 @@ interface Props {
   /** 내가 넣은 동·호와 맞는 행 (맨 위에 강조) */
   myRow: PriceRow | null;
   onReload: () => void;
-  onApply: (price: number) => void;
+  onApply: (row: PriceRow) => void;
 }
 
 export function PriceLookup({ rows, land, loading, error, houseType, myRow, onReload, onApply }: Props) {
@@ -60,7 +60,7 @@ export function PriceLookup({ rows, land, loading, error, houseType, myRow, onRe
                   </div>
                   <div className="trade-side">
                     <span className="trade-price">{fmtMan(row.price)}</span>
-                    <button type="button" className="trade-apply" onClick={() => onApply(row.price)}>
+                    <button type="button" className="trade-apply" onClick={() => onApply(row)}>
                       집값에 넣기
                     </button>
                   </div>

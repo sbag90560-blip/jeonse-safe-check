@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { fmtMan, fmtManShort, parseAmount } from '../lib/format';
 
 interface CurrencyFieldProps {
@@ -8,6 +8,8 @@ interface CurrencyFieldProps {
   chips?: number[];
   hint?: string;
   placeholder?: string;
+  /** 입력칸 아래 한 줄 (금액 출처 등) */
+  note?: ReactNode;
 }
 
 export function CurrencyField({
@@ -17,6 +19,7 @@ export function CurrencyField({
   chips,
   hint,
   placeholder = '0',
+  note,
 }: CurrencyFieldProps) {
   const id = useId();
   return (
@@ -42,6 +45,8 @@ export function CurrencyField({
       <p className={`amount-readback${value > 0 ? ' is-filled' : ''}`}>
         {value > 0 ? fmtMan(value) : hint ?? '금액을 입력해 주세요'}
       </p>
+
+      {note && <div className="amount-note">{note}</div>}
 
       {chips && chips.length > 0 && (
         <div className="chips" role="group" aria-label={`${label} 빠른 선택`}>

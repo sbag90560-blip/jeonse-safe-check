@@ -123,6 +123,13 @@ const INITIAL: Inputs = {
   mortgage: 0,
 };
 
+/** 자동으로 채운 집값의 출처 (입력칸 아래 한 줄) */
+interface PriceSource {
+  label: string;
+  /** 연도·거래일 같은 덧붙임 */
+  detail?: string;
+}
+
 export default function App() {
   const [step, setStep] = useState(0);
   const [showResult, setShowResult] = useState(false);
@@ -141,6 +148,10 @@ export default function App() {
   const [priceError, setPriceError] = useState<string | null>(null);
   const [land, setLand] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** 집값이 어디서 왔는지 — 입력칸 아래 한 줄로만 보여 준다 */
+  const [priceSource, setPriceSource] = useState<PriceSource | null>(null);
+  /** '다른 거래·시세 참고하기' 목록은 평소엔 접어 둔다 */
+  const [refOpen, setRefOpen] = useState(false);
 
   /** 주소·유형이 바뀔 때마다 늘어난다. 늦게 온 응답은 버린다. */
   const lookupRef = useRef(0);
@@ -181,6 +192,8 @@ export default function App() {
     setPriceError(null);
     setLand(null);
     autoPriceRef.current = null;
+    setPriceSource(null);
+    setRefOpen(false);
   };
 
   const loadBuilding = async (addr: AddrInfo, ticket: number) => {
@@ -319,13 +332,16 @@ export default function App() {
 
   const setPriceManually = (value: number) => {
     autoPriceRef.current = null;
+    setPriceSource(null);
     update('price', value);
   };
 
-  const applyPriceFromLookup = (value: number) => {
-    autoPriceRef.current = value;
-    setInputs((prev) => ({ ...prev, price: value, priceBasis: 'official' }));
-    flash(`공시가격 ${fmtMan(value)}을 넣었어요`);
+  const applyPriceFromLookup = (row: PriceRow) => {
+    autoPriceRef.current = row.price;
+    setInputs((prev) => ({ ...prev, price: row.price, priceBasis: 'official' }));
+    setPriceSource({ label: `검색한 집 ${row.label}`, detail: row.year ? `${row.year}년` : undefined });
+    setRefOpen(false);
+    flash(`${row.label} ${fmtMan(row.price)}을 넣었어요`);
   };
 
   const myPrice = useMemo(() => findMyPrice(prices, inputs.dong, inputs.ho), [prices, inputs.dong, inputs.ho]);
@@ -351,11 +367,23 @@ export default function App() {
   useEffect(() => {
     const value = myPrice?.price ?? fallbackPrice;
     if (!value) return;
-    setInputs((prev) => {
-      if (prev.price > 0 && autoPriceRef.current !== prev.price) return prev;
-      return { ...prev, price: value, priceBasis: 'official' };
-    });
+    // 사용자가 직접 고친 금액은 덮어쓰지 않는다 (출처 표시도 그대로 둔다)
+    if (inputs.price > 0 && autoPriceRef.current !== inputs.price) return;
+    setInputs((prev) => ({ ...prev, price: value, priceBasis: 'official' }));
     autoPriceRef.current = value;
+    if (myPrice) {
+      setPriceSource({
+        label: `검색한 집 ${myPrice.label}`,
+        detail: myPrice.year ? `${myPrice.year}년` : undefined,
+      });
+      return;
+    }
+    const houseYear = Number((building?.housePriceDay || '').slice(0, 4)) || 0;
+    setPriceSource({
+      label: '검색한 집 건축물대장 주택가격',
+      detail: houseYear ? `${houseYear}년` : undefined,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myPrice, fallbackPrice]);
 
   const canNext =
@@ -561,7 +589,11 @@ export default function App() {
                       role="radio"
                       aria-checked={inputs.priceBasis === option.value}
                       className={inputs.priceBasis === option.value ? 'is-active' : ''}
-                      onClick={() => update('priceBasis', option.value)}
+                      onClick={() => {
+                        if (inputs.priceBasis === option.value) return;
+                        update('priceBasis', option.value);
+                        setPriceSource(null);
+                      }}
                     >
                       {option.label}
                     </button>
@@ -573,60 +605,107 @@ export default function App() {
                   value={inputs.price}
                   onChange={setPriceManually}
                   chips={PRICE_CHIPS}
-                  hint="모르면 공시가격을 먼저 넣어 보세요"
+                  hint={
+                    inputs.addr
+                      ? priceLoading
+                        ? '검색한 집 시세를 찾고 있어요'
+                        : '아래 참고 목록에서 집값을 골라 넣을 수 있어요'
+                      : '모르면 공시가격을 먼저 넣어 보세요'
+                  }
+                  note={
+                    priceSource && (
+                      <span className="price-source">
+                        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <circle cx="8" cy="8" r="8" fill="currentColor" opacity="0.12" />
+                          <path
+                            d="m4.6 8.3 2.1 2.1 4.5-4.6"
+                            stroke="currentColor"
+                            strokeWidth="1.7"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                        <span>
+                          {priceSource.label}
+                          {priceSource.detail ? ` ${priceSource.detail}` : ''} 기준으로 채웠어요
+                        </span>
+                      </span>
+                    )
+                  }
                 />
 
                 <LinkBar />
               </div>
 
-              <div className="card">
-                <h3 className="card-title">공공데이터로 채우기</h3>
-                {inputs.addr ? (
-                  <>
-                    <TradeLookup
-                      trades={trades}
-                      months={tradeMonths}
-                      loading={tradeLoading}
-                      error={tradeError}
-                      dongName={inputs.addr.dongName}
-                      buildingName={inputs.addr.buildingName}
-                      onReload={(months) =>
-                        inputs.addr &&
-                        loadTrades(inputs.addr, inputs.houseType, months ?? tradeMonths)
-                      }
-                      onApplyPrice={(price) => {
-                        autoPriceRef.current = price;
-                        setInputs((prev) => ({ ...prev, price, priceBasis: 'market' }));
-                        flash(`매매 시세 ${fmtMan(price)}을 넣었어요`);
-                      }}
-                      onApplyDeposit={(deposit) => {
-                        setInputs((prev) => ({ ...prev, deposit }));
-                        flash(`보증금 ${fmtMan(deposit)}을 넣었어요`);
-                      }}
-                    />
-                    <div className="divider" />
-                    <PriceLookup
-                      rows={prices}
-                      land={land}
-                      loading={priceLoading}
-                      error={priceError}
-                      houseType={inputs.houseType}
-                      myRow={myPrice}
-                      onReload={() =>
-                        inputs.addr && loadPrices(inputs.addr, inputs.houseType, building)
-                      }
-                      onApply={applyPriceFromLookup}
-                    />
-                  </>
-                ) : (
-                  <p className="card-desc">
-                    주소를 먼저 검색하면 같은 동네 실거래가와 공시가격을 찾아 드려요.{' '}
-                    <button type="button" className="text-button" onClick={() => setStep(0)}>
-                      주소 넣기
-                    </button>
-                  </p>
-                )}
-              </div>
+              {inputs.addr && (
+                <section className={`ref-card${refOpen ? ' is-open' : ''}`}>
+                  <button
+                    type="button"
+                    className="ref-toggle"
+                    aria-expanded={refOpen}
+                    aria-controls="ref-panel"
+                    onClick={() => setRefOpen((open) => !open)}
+                  >
+                    <span className="ref-toggle-main">
+                      <span className="ref-toggle-title">다른 거래·시세 참고하기</span>
+                      <span className="ref-toggle-sub">같은 건물 실거래 · 공시가격 목록</span>
+                    </span>
+                    <svg className="ref-chevron" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path
+                        d="m5 8 5 5 5-5"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+
+                  {refOpen && (
+                    <div className="ref-panel" id="ref-panel">
+                      <TradeLookup
+                        trades={trades}
+                        months={tradeMonths}
+                        loading={tradeLoading}
+                        error={tradeError}
+                        dongName={inputs.addr.dongName}
+                        buildingName={inputs.addr.buildingName}
+                        onReload={(months) =>
+                          inputs.addr &&
+                          loadTrades(inputs.addr, inputs.houseType, months ?? tradeMonths)
+                        }
+                        onApplyPrice={(trade) => {
+                          autoPriceRef.current = trade.price;
+                          setInputs((prev) => ({ ...prev, price: trade.price, priceBasis: 'market' }));
+                          setPriceSource({
+                            label: '같은 건물 최근 매매 실거래가',
+                            detail: `${String(trade.year).slice(2)}.${String(trade.month).padStart(2, '0')}.${String(trade.day).padStart(2, '0')}`,
+                          });
+                          setRefOpen(false);
+                          flash(`매매 시세 ${fmtMan(trade.price)}을 넣었어요`);
+                        }}
+                        onApplyDeposit={(deposit) => {
+                          setInputs((prev) => ({ ...prev, deposit }));
+                          flash(`보증금 ${fmtMan(deposit)}을 넣었어요`);
+                        }}
+                      />
+                      <div className="divider" />
+                      <PriceLookup
+                        rows={prices}
+                        land={land}
+                        loading={priceLoading}
+                        error={priceError}
+                        houseType={inputs.houseType}
+                        myRow={myPrice}
+                        onReload={() =>
+                          inputs.addr && loadPrices(inputs.addr, inputs.houseType, building)
+                        }
+                        onApply={applyPriceFromLookup}
+                      />
+                    </div>
+                  )}
+                </section>
+              )}
 
               <p className="footnote">{priceBasisHint(inputs.houseType, inputs.priceBasis)}</p>
             </div>

@@ -316,6 +316,29 @@ input {
   font-weight: 600;
 }
 
+.amount-note {
+  margin-top: 8px;
+}
+
+.price-source {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.price-source svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+  color: var(--safe);
+}
+
 .chips {
   display: flex;
   gap: 6px;
@@ -1157,6 +1180,58 @@ input {
   padding: 10px 18px calc(14px + env(safe-area-inset-bottom));
   font-size: 13px;
   color: var(--danger);
+}
+
+/* ---------- 참고 목록 (접이식) ---------- */
+.ref-card {
+  background: var(--card);
+  border-radius: var(--radius);
+  margin-bottom: 12px;
+}
+
+.ref-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 22px;
+  text-align: left;
+}
+
+.ref-toggle-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ref-toggle-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ref-toggle-sub {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.ref-chevron {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--text-4);
+  transition: transform 0.2s ease;
+}
+
+.ref-card.is-open .ref-chevron {
+  transform: rotate(180deg);
+}
+
+.ref-panel {
+  border-top: 1px solid var(--line);
+  padding: 18px 22px 20px;
 }
 
 /* ---------- 자동 조회 ---------- */
