@@ -607,7 +607,7 @@ async function vworldCall(op: string, params: Record<string, string>, keys: ApiK
   } catch {
     throw new ApiError(
       'network',
-      '브이월드에 바로 연결하지 못했어요. 인증키의 도메인 설정을 확인하거나, 공시가격 알리미에서 직접 확인해 주세요.',
+      '브이월드 공시가격을 브라우저에서 바로 불러오지 못했어요. 아래 건축물대장 주택가격으로 계산하고, 정확한 공시가격은 공시가격 알리미에서 확인해 주세요.',
     );
   }
 
