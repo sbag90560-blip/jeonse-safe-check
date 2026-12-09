@@ -15,14 +15,24 @@ export interface ApiKeys {
 
 const STORAGE_KEY = 'jeonse-safe.api-keys.v1';
 
-const ENV_DATA = (import.meta.env.VITE_DATA_GO_KR_KEY as string | undefined) ?? '';
-const ENV_VWORLD = (import.meta.env.VITE_VWORLD_KEY as string | undefined) ?? '';
+/**
+ * 배포 기본 인증키 — 공공데이터포털(data.go.kr) 일반 인증키와 브이월드(vworld.kr) 인증키(둘 다 무료).
+ * 이 앱은 브라우저에서 공공 API를 직접 호출하므로 키가 빌드 결과에 어차피 들어간다.
+ * 그래서 소스에 기본값으로 두고, 빌드에 VITE_DATA_GO_KR_KEY·VITE_VWORLD_KEY가 있으면 그 값을 먼저 쓴다.
+ */
+const BUILTIN_DATA_KEY = '1935819c273f6e844c92a656d4ba7569fde56eb07753e4ccda1647a4bb5a1eaa';
+const BUILTIN_VWORLD_KEY = '87A5EBB0-2097-4EEE-9303-CAC0E8111339';
+
+const ENV_DATA =
+  ((import.meta.env.VITE_DATA_GO_KR_KEY as string | undefined) ?? '').trim() || BUILTIN_DATA_KEY;
+const ENV_VWORLD =
+  ((import.meta.env.VITE_VWORLD_KEY as string | undefined) ?? '').trim() || BUILTIN_VWORLD_KEY;
 
 export const EMPTY_KEYS: ApiKeys = { data: '', vworld: '', vworldDomain: '' };
 
 /** 빌드에 넣어 둔 키(환경변수)를 기본값으로 쓴다. */
 export function envKeys(): ApiKeys {
-  return { data: ENV_DATA.trim(), vworld: ENV_VWORLD.trim(), vworldDomain: '' };
+  return { data: ENV_DATA, vworld: ENV_VWORLD, vworldDomain: '' };
 }
 
 /** 앱에서 저장한 키(localStorage). 저장한 값이 있으면 환경변수보다 우선한다. */
@@ -73,7 +83,7 @@ export const hasVworldKey = (keys: ApiKeys) => keys.vworld.length > 0;
  * ------------------------------------------------------------------ */
 
 export class ApiError extends Error {
-  code: 'no-key' | 'no-pnu' | 'auth' | 'network' | 'empty' | 'unsupported' | 'server';
+  code: 'no-key' | 'no-pnu' | 'auth' | 'busy' | 'network' | 'empty' | 'unsupported' | 'server';
 
   constructor(code: ApiError['code'], message: string) {
     super(message);
@@ -175,7 +185,59 @@ function dataGoKrError(body: Json): ApiError | null {
   if (code === '22' || msg.includes('LIMITED')) {
     return new ApiError('auth', '하루 호출 한도를 넘었어요. 내일 다시 시도해 주세요.');
   }
+  // 코드 12(NO_OPENAPI_SERVICE): 활용신청이 안 된 서비스에도 나오지만,
+  // 같은 키로 요청이 몰릴 때 같은 주소가 잠시 거절당할 때도 그대로 나온다.
+  if (code === '12' || msg.includes('NO_OPENAPI_SERVICE')) {
+    return new ApiError(
+      'busy',
+      '공공데이터포털이 요청을 잠시 막았어요(같은 키로 요청이 몰릴 때 생겨요). 1분쯤 뒤 다시 찾아 주세요.',
+    );
+  }
   return new ApiError('server', msg || '공공 API가 오류를 돌려줬어요.');
+}
+
+/* data.go.kr은 같은 키로 요청이 몰리면 '서비스가 없다'(코드 12)로 잠시 거절한다.
+ * 한 번에 한 건씩, 간격을 두고 보내고, 거절당하면 쉬였다가 다시 보낸다. */
+const DATA_MIN_GAP_MS = 500;
+const DATA_RETRY_WAITS = [3000, 7000];
+
+let dataQueue: Promise<unknown> = Promise.resolve();
+let lastDataCall = 0;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+function queuedDataCall<T>(task: () => Promise<T>): Promise<T> {
+  const run = dataQueue.then(async () => {
+    const wait = DATA_MIN_GAP_MS - (Date.now() - lastDataCall);
+    if (wait > 0) await sleep(wait);
+    try {
+      return await task();
+    } finally {
+      lastDataCall = Date.now();
+    }
+  });
+  dataQueue = run.catch(() => undefined);
+  return run as Promise<T>;
+}
+
+/** data.go.kr 호출 하나: 간격을 지키고, 잠시 거절(코드 12)당하면 쉬었다가 다시 시도한다. */
+async function dataGoKrJson(url: string): Promise<Json> {
+  return queuedDataCall(async () => {
+    let lastError: ApiError | null = null;
+    for (let attempt = 0; attempt <= DATA_RETRY_WAITS.length; attempt += 1) {
+      const { status, text } = await getText(url);
+      const body = parseBody(text);
+      const error = dataGoKrError(body);
+      if (!error) {
+        if (status >= 400) throw new ApiError('server', '공공 API가 오류를 돌려줬어요.');
+        return body;
+      }
+      lastError = error;
+      if (error.code !== 'busy') throw error;
+      if (attempt < DATA_RETRY_WAITS.length) await sleep(DATA_RETRY_WAITS[attempt]);
+    }
+    throw lastError ?? new ApiError('server', '공공 API가 오류를 돌려줬어요.');
+  });
 }
 
 function asArray(value: unknown): Json[] {
@@ -311,11 +373,7 @@ async function fetchTradeMonth(
     `${DATA_BASE}/${service}/${service}?LAWD_CD=${sigunguCd}&DEAL_YMD=${dealYm}&numOfRows=100&pageNo=1&_type=json`,
     key,
   );
-  const { status, text } = await getText(url);
-  const body = parseBody(text);
-  const error = dataGoKrError(body);
-  if (error) throw error;
-  if (status >= 400) throw new ApiError('server', '실거래가를 불러오지 못했어요.');
+  const body = await dataGoKrJson(url);
 
   return extractItems(body).map((row) => {
     const dealAmount = num(pick(row, ['dealAmount']));
@@ -360,12 +418,19 @@ export async function fetchTrades(
     targets.push(`${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}`);
   }
 
-  const results = await Promise.all(
+  // 활용신청이 안 된 오퍼레이션(예: 연립다세대 매매 403)이 섞여 있어도 나머지 결과는 보여 준다.
+  const settled = await Promise.allSettled(
     targets.flatMap((ym) => [
       fetchTradeMonth(keys.data, type, 'trade', addr.sigunguCd, ym),
       fetchTradeMonth(keys.data, type, 'rent', addr.sigunguCd, ym),
     ]),
   );
+
+  if (settled.every((item) => item.status === 'rejected')) {
+    throw (settled[0] as PromiseRejectedResult).reason;
+  }
+
+  const results = settled.flatMap((item) => (item.status === 'fulfilled' ? item.value : []));
 
   const seen = new Set<string>();
   const merged = results.flat().filter((trade) => {
@@ -420,11 +485,7 @@ async function fetchTitleInfo(addr: AddrInfo, keys: ApiKeys): Promise<Json[]> {
     `ji=${addr.ji || '0000'}`,
   ].join('&');
   const url = withServiceKey(`${DATA_BASE}/BldRgstHubService/getBrTitleInfo?${params}`, keys.data);
-  const { text } = await getText(url);
-  const body = parseBody(text);
-  const error = dataGoKrError(body);
-  if (error) throw error;
-  return extractItems(body);
+  return extractItems(await dataGoKrJson(url));
 }
 
 async function fetchHousePrice(addr: AddrInfo, keys: ApiKeys): Promise<{ price: number | null; day: string }> {
@@ -439,10 +500,7 @@ async function fetchHousePrice(addr: AddrInfo, keys: ApiKeys): Promise<{ price: 
     `ji=${addr.ji || '0000'}`,
   ].join('&');
   const url = withServiceKey(`${DATA_BASE}/BldRgstHubService/getBrHsprcInfo?${params}`, keys.data);
-  const { text } = await getText(url);
-  const body = parseBody(text);
-  const error = dataGoKrError(body);
-  if (error) throw error;
+  const body = await dataGoKrJson(url);
   const row = extractItems(body).find((item) => num(pick(item, ['hsprc', 'housePrice'])) > 0);
   if (!row) return { price: null, day: '' };
   const raw = num(pick(row, ['hsprc', 'housePrice']));
