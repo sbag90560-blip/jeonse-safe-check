@@ -17,6 +17,12 @@ const LINKS = [
     href: 'https://www.iros.go.kr/',
     title: '인터넷등기소에서 등기부등본 열람 (근저당 확인)',
   },
+  {
+    id: 'eais',
+    label: '건축물대장',
+    href: 'https://cloud.eais.go.kr/',
+    title: '세움터에서 건축물대장 열람 (위반건축물·용도 확인)',
+  },
 ];
 
 export function LinkBar() {

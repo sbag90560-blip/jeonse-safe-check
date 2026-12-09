@@ -494,8 +494,9 @@ input {
 
 .linkbar-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px 4px;
   margin-top: 4px;
 }
 
