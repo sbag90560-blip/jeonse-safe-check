@@ -1,4 +1,5 @@
 import { fmtMan, fmtPct } from './format';
+import type { BuildingSummary } from './publicApi';
 import type { CheckItem, Clause, Grade, Inputs, Result } from './types';
 
 /**
@@ -48,12 +49,13 @@ export function priceBasisHint(type: Inputs['houseType'], basis: Inputs['priceBa
   return '빌라·다세대·단독·다가구는 공시가격의 140%를 주택가격으로 봐요.';
 }
 
-export function computeResult(input: Inputs): Result {
+export function computeResult(input: Inputs, building?: BuildingSummary | null): Result {
   const multiplier = input.priceBasis === 'official' ? RULES.officialPriceMultiplier : 1;
   const housingPrice = Math.round(input.price * multiplier);
   const collateralValue = Math.round(housingPrice * RULES.collateralRatio);
-  // 선순위 보증금은 다가구에서만 의미가 있다.
-  const seniorDeposit = input.houseType === 'house' ? input.seniorDeposit : 0;
+  // 다른 세입자 보증금은 다가구에서, 그것도 집주인에게 확인한 경우에만 계산에 넣는다.
+  const seniorKnown = input.houseType === 'house' ? input.seniorKnown : true;
+  const seniorDeposit = input.houseType === 'house' && input.seniorKnown ? input.seniorDeposit : 0;
   const seniorTotal = input.mortgage + seniorDeposit;
   const limit = Math.max(0, collateralValue - seniorTotal);
   const depositCap =
@@ -64,7 +66,23 @@ export function computeResult(input: Inputs): Result {
   const jeonseRatio = housingPrice > 0 ? (input.deposit / housingPrice) * 100 : 0;
   const headroom = limit - input.deposit;
 
-  const checks = buildChecks(input, {
+  /*
+   * 앞 세입자 보증금을 모를 때의 안전 상한.
+   * ① 주택가격 × 80% − 근저당   (단독·다가구 선순위 80% 규칙)
+   * ② 담보인정가액 − 근저당 − 내 보증금  (보증한도 규칙)
+   * 둘 중 작은 값까지만 앞 세입자 보증금 합계가 허용된다.
+   */
+  const seniorCap =
+    input.houseType === 'house'
+      ? Math.trunc(
+          Math.min(
+            housingPrice * RULES.multiHouseholdSeniorLimitRatio - input.mortgage,
+            collateralValue - input.mortgage - input.deposit,
+          ) / 10,
+        ) * 10
+      : null;
+
+  const checks = buildChecks(input, building, {
     housingPrice,
     collateralValue,
     seniorTotal,
@@ -73,6 +91,7 @@ export function computeResult(input: Inputs): Result {
     seniorRatio,
     jeonseRatio,
     depositCap,
+    seniorCap,
   });
   const failed = checks.some((c) => c.status === 'fail');
   const warned = checks.some((c) => c.status === 'warn');
@@ -90,6 +109,7 @@ export function computeResult(input: Inputs): Result {
     seniorRatio,
     limit,
     seniorTotal,
+    seniorCap,
   });
 
   return {
@@ -110,6 +130,8 @@ export function computeResult(input: Inputs): Result {
       Math.floor((collateralValue * (RULES.warnDebtRatio / 100) - seniorTotal) / 10) * 10,
     ),
     headroom,
+    seniorCap,
+    seniorKnown,
     checks,
   };
 }
@@ -124,9 +146,10 @@ type Numeric = Pick<
   | 'seniorRatio'
   | 'jeonseRatio'
   | 'depositCap'
+  | 'seniorCap'
 >;
 
-function buildChecks(input: Inputs, n: Numeric): CheckItem[] {
+function buildChecks(input: Inputs, building: BuildingSummary | null | undefined, n: Numeric): CheckItem[] {
   const checks: CheckItem[] = [];
 
   checks.push({
@@ -161,7 +184,10 @@ function buildChecks(input: Inputs, n: Numeric): CheckItem[] {
       id: 'senior',
       label: '선순위 채권',
       status: 'pass',
-      detail: '등기부에 근저당이 없고, 앞선 보증금도 없다고 입력했어요.',
+      detail:
+        input.houseType === 'house' && !input.seniorKnown
+          ? '근저당은 없다고 입력했어요. 다른 세입자 보증금은 아직 모르는 상태예요.'
+          : '등기부에 근저당이 없고, 앞선 보증금도 없다고 입력했어요.',
     });
   } else {
     checks.push({
@@ -177,13 +203,30 @@ function buildChecks(input: Inputs, n: Numeric): CheckItem[] {
   }
 
   if (input.houseType === 'house') {
+    if (!input.seniorKnown && n.seniorCap !== null) {
+      const cap = n.seniorCap;
+      checks.push({
+        id: 'senior-unknown',
+        label: cap > 0 ? '앞 세입자 보증금 확인' : '앞 세입자 보증금',
+        status: cap > 0 ? 'warn' : 'fail',
+        detail:
+          cap > 0
+            ? `앞 세입자 보증금은 아직 모르는 값이에요. 나보다 먼저 들어온 세입자가 있다면 그 보증금 합계가 ${fmtMan(
+                cap,
+              )} 이하여야 HUG 기준을 넘지 않아요. 계약 전에 전입세대 열람과 확정일자부여현황으로 확인하세요.`
+            : `지금 조건에서는 앞 세입자 보증금을 받아 줄 여유가 없어요. 앞 세입자가 한 명이라도 있으면 HUG 기준을 넘어요. 선순위 세입자가 없는 집인지 반드시 확인하세요.`,
+      });
+    }
+
     checks.push({
       id: 'multi',
       label: '다가구 80% 이내',
       status: n.seniorRatio <= RULES.multiHouseholdSeniorLimitRatio * 100 ? 'pass' : 'fail',
       detail: `근저당과 다른 세입자 보증금을 합한 ${fmtMan(n.seniorTotal)}은 주택가격의 ${fmtPct(
         n.seniorRatio,
-      )}예요. 다가구는 80% 이내여야 해요.`,
+      )}예요. 다가구는 80% 이내여야 해요.${
+        input.seniorKnown ? '' : ' 다른 세입자 보증금은 0원으로 넣고 계산했어요.'
+      }`,
     });
   }
 
@@ -216,7 +259,42 @@ function buildChecks(input: Inputs, n: Numeric): CheckItem[] {
           )}예요. 집값이 조금만 떨어져도 보증금을 다 못 받을 수 있어요.`,
   });
 
+  if (building) {
+    if (building.violation === true) {
+      checks.push({
+        id: 'building-violation',
+        label: '위반건축물',
+        status: 'fail',
+        detail:
+          '건축물대장에 위반건축물 표기가 있어요. 전세자금대출·보증보험 심사에서 거절되는 대표적인 사유예요. 계약 전에 시정 여부를 확인하세요.',
+      });
+    } else if (building.violation === false) {
+      checks.push({
+        id: 'building', 
+        label: '건축물대장',
+        status: 'pass',
+        detail: `위반건축물 표기가 없어요. 주용도 ${building.mainPurps || '확인 불가'}${
+          building.useAprDay ? ` · 사용승인 ${formatDay(building.useAprDay)}` : ''
+        }.`,
+      });
+    } else {
+      checks.push({
+        id: 'building',
+        label: '위반건축물 확인 필요',
+        status: 'warn',
+        detail:
+          '건축물대장 응답에 위반건축물 표기가 없어 판단하지 못했어요. 세움터 건축물대장에서 직접 확인해 주세요.',
+      });
+    }
+  }
+
   return checks;
+}
+
+export function formatDay(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length !== 8) return value;
+  return `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}`;
 }
 
 function headlineFor(
@@ -228,6 +306,7 @@ function headlineFor(
     seniorRatio: number;
     limit: number;
     seniorTotal: number;
+    seniorCap: number | null;
   },
 ): { title: string; verdict: string } {
   if (s.grade === 'danger') {
@@ -246,7 +325,12 @@ function headlineFor(
 
   if (s.grade === 'caution') {
     let verdict = '한도는 넘지 않지만 여유가 크지 않아요.';
-    if (input.mortgage > 0 && s.debtRatio <= RULES.warnDebtRatio) {
+    if (input.houseType === 'house' && !input.seniorKnown && s.seniorCap !== null) {
+      verdict =
+        s.seniorCap > 0
+          ? `앞 세입자 보증금이 ${fmtMan(s.seniorCap)} 이하인지 확인해야 안전이 확정돼요.`
+          : '앞 세입자가 한 명이라도 있으면 이 조건은 HUG 기준을 넘어요.';
+    } else if (input.mortgage > 0 && s.debtRatio <= RULES.warnDebtRatio) {
       verdict = '한도는 넘지 않지만 근저당이 있어요. 잔금일 말소가 꼭 필요해요.';
     } else if (input.houseType === 'house') {
       verdict = '다가구는 다른 세입자 보증금까지 확인해야 해요.';
@@ -265,7 +349,11 @@ function headlineFor(
 }
 
 /** 판정에 맞춰 계약서에 넣을 특약을 만든다. */
-export function buildClauses(input: Inputs, result: Result): Clause[] {
+export function buildClauses(
+  input: Inputs,
+  result: Result,
+  building?: BuildingSummary | null,
+): Clause[] {
   const clauses: Clause[] = [];
 
   clauses.push({
@@ -303,16 +391,43 @@ export function buildClauses(input: Inputs, result: Result): Clause[] {
   }
 
   if (input.houseType === 'house') {
-    clauses.push({
-      id: 'senior-deposit',
-      title: '다가구 선순위 보증금 확인',
-      body: '임대인은 잔금일까지 다른 세입자의 보증금과 확정일자 현황(전입세대확인서, 확정일자부여현황)을 임차인에게 제공하고, 계약 이후 다른 세입자의 보증금이 늘어나지 않도록 한다.',
-    });
+    const cap = result.seniorCap;
+    if (!input.seniorKnown) {
+      clauses.push({
+        id: 'senior-deposit',
+        title: '선순위 보증금 확인',
+        body:
+          cap !== null && cap > 0
+            ? `임대인은 계약 체결 전 확정일자부여현황과 전입세대 열람내역을 임차인에게 교부하고, 이 주택의 선순위 보증금 합계가 ${fmtMan(
+                cap,
+              )} 이하임을 확인한다. 확인 결과가 이를 넘으면 임차인은 계약을 해제할 수 있고 임대인은 계약금 전액을 반환한다.`
+            : '임대인은 계약 체결 전 전입세대 열람내역과 확정일자부여현황을 임차인에게 교부하여, 이 주택에 임차인보다 선순위 보증금이 없음을 확인한다. 선순위 보증금이 있는 경우 임차인은 계약을 해제할 수 있고 임대인은 계약금 전액을 반환한다.',
+      });
+      clauses.push({
+        id: 'senior-no-increase',
+        title: '입주 전 전입 제한',
+        body: '잔금일까지 임대인은 다른 세대의 전입이나 보증금 증액으로 임차인의 선순위를 늘리지 않는다.',
+      });
+    } else {
+      clauses.push({
+        id: 'senior-deposit',
+        title: '다가구 선순위 보증금 확인',
+        body: '임대인은 잔금일까지 다른 세입자의 보증금과 확정일자 현황(전입세대확인서, 확정일자부여현황)을 임차인에게 제공하고, 계약 이후 다른 세입자의 보증금이 늘어나지 않도록 한다.',
+      });
+    }
   } else {
     clauses.push({
       id: 'no-other-tenant',
       title: '다른 세대 전입 없음',
       body: '임대인은 잔금일까지 이 주택에 다른 세대의 전입이 없음을 전입세대확인서로 확인해 준다.',
+    });
+  }
+
+  if (building?.violation === true) {
+    clauses.push({
+      id: 'violation',
+      title: '위반건축물 해소',
+      body: '임대인은 잔금일까지 건축물대장에 표시된 위반건축물 사항을 해소하고, 해소된 건축물대장을 임차인에게 교부한다. 해소되지 않으면 임차인은 계약을 해제할 수 있고 임대인은 계약금 전액을 반환한다.',
     });
   }
 

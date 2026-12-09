@@ -1,11 +1,26 @@
 import { useMemo, useState } from 'react';
+import { AddressSearch } from './components/AddressSearch';
+import { ApiKeyPanel } from './components/ApiKeyPanel';
+import { BuildingCheck } from './components/BuildingCheck';
 import { CurrencyField } from './components/CurrencyField';
 import { HouseTypePicker } from './components/HouseTypePicker';
 import { LinkBar } from './components/LinkBar';
+import { PriceLookup } from './components/PriceLookup';
+import { TradeLookup } from './components/TradeLookup';
 import { buildClauses, computeResult, houseTypeLabel, priceBasisHint } from './lib/calc';
 import { fmtMan } from './lib/format';
+import { regionFromBcode } from './lib/pnu';
+import {
+  ApiError,
+  fetchBuilding,
+  hasDataKey,
+  loadKeys,
+  saveKeys,
+  type ApiKeys,
+  type BuildingSummary,
+} from './lib/publicApi';
 import { ResultView } from './screens/ResultView';
-import type { HouseType, Inputs, PriceBasis, Region } from './lib/types';
+import type { AddrInfo, HouseType, Inputs, PriceBasis, Region } from './lib/types';
 
 const PRICE_CHIPS = [10000, 15000, 20000, 25000, 30000, 40000];
 const DEPOSIT_CHIPS = [5000, 10000, 15000, 20000, 25000, 30000];
@@ -89,12 +104,14 @@ const TOTAL_STEPS = 4;
 
 const INITIAL: Inputs = {
   address: '',
+  addr: null,
   houseType: 'villa',
   region: 'capital',
   priceBasis: 'official',
   price: 0,
   deposit: 0,
   seniorDeposit: 0,
+  seniorKnown: false,
   mortgage: 0,
 };
 
@@ -103,9 +120,23 @@ export default function App() {
   const [showResult, setShowResult] = useState(false);
   const [inputs, setInputs] = useState<Inputs>(INITIAL);
   const [regionTouched, setRegionTouched] = useState(false);
+  const [keys, setKeys] = useState<ApiKeys>(loadKeys);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [building, setBuilding] = useState<BuildingSummary | null>(null);
+  const [buildingLoading, setBuildingLoading] = useState(false);
+  const [buildingError, setBuildingError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const result = useMemo(() => computeResult(inputs), [inputs]);
-  const clauses = useMemo(() => buildClauses(inputs, result), [inputs, result]);
+  const result = useMemo(() => computeResult(inputs, building), [inputs, building]);
+  const clauses = useMemo(
+    () => buildClauses(inputs, result, building),
+    [inputs, result, building],
+  );
+
+  const flash = (message: string) => {
+    setNotice(message);
+    window.setTimeout(() => setNotice(null), 2200);
+  };
 
   const update = <K extends keyof Inputs>(key: K, value: Inputs[K]) =>
     setInputs((prev) => ({ ...prev, [key]: value }));
@@ -114,8 +145,62 @@ export default function App() {
     setInputs((prev) => {
       const detected = detectRegion(value);
       const nextRegion = !regionTouched && detected ? detected : prev.region;
-      return { ...prev, address: value, region: nextRegion };
+      return { ...prev, address: value, addr: null, region: nextRegion };
     });
+    setBuilding(null);
+    setBuildingError(null);
+  };
+
+  const onAddressSelect = (addr: AddrInfo, suggestedType: HouseType | null) => {
+    const detected = regionFromBcode(addr.bcode) ?? detectRegion(addr.roadAddress || addr.jibunAddress);
+    const base = addr.roadAddress || addr.jibunAddress;
+    const label =
+      addr.buildingName && base && !base.includes(addr.buildingName)
+        ? `${base} (${addr.buildingName})`
+        : base || addr.jibunAddress;
+
+    setInputs((prev) => ({
+      ...prev,
+      address: label,
+      addr,
+      houseType: suggestedType ?? prev.houseType,
+      region: !regionTouched && detected ? detected : prev.region,
+    }));
+    setBuilding(null);
+    setBuildingError(null);
+    if (suggestedType === 'apartment') flash('아파트 단지로 잡았어요. 다르면 바꿔 주세요.');
+  };
+
+  const loadBuilding = async (addr: AddrInfo) => {
+    if (!hasDataKey(keys)) {
+      setKeysOpen(true);
+      return;
+    }
+    setBuildingLoading(true);
+    setBuildingError(null);
+    try {
+      const summary = await fetchBuilding(addr, keys);
+      setBuilding(summary);
+    } catch (error) {
+      setBuilding(null);
+      setBuildingError(
+        error instanceof ApiError ? error.message : '건축물대장을 확인하지 못했어요.',
+      );
+    } finally {
+      setBuildingLoading(false);
+    }
+  };
+
+  const applyKeys = (next: ApiKeys) => {
+    setKeys(next);
+    saveKeys(next);
+    flash('공공 API 키를 저장했어요');
+  };
+
+  const openKeys = () => {
+    setKeysOpen(true);
+    setStep(0);
+    window.scrollTo({ top: document.body.scrollHeight });
   };
 
   const canNext =
@@ -146,6 +231,8 @@ export default function App() {
   const restart = () => {
     setInputs(INITIAL);
     setRegionTouched(false);
+    setBuilding(null);
+    setBuildingError(null);
     setStep(0);
     setShowResult(false);
     window.scrollTo({ top: 0 });
@@ -172,8 +259,16 @@ export default function App() {
               />
             </svg>
           </button>
-          <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={TOTAL_STEPS} aria-valuenow={showResult ? TOTAL_STEPS : step + 1}>
-            <span style={{ width: `${((showResult ? TOTAL_STEPS : step + 1) / TOTAL_STEPS) * 100}%` }} />
+          <div
+            className="progress"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={TOTAL_STEPS}
+            aria-valuenow={showResult ? TOTAL_STEPS : step + 1}
+          >
+            <span
+              style={{ width: `${((showResult ? TOTAL_STEPS : step + 1) / TOTAL_STEPS) * 100}%` }}
+            />
           </div>
           <span className="step-count">{showResult ? '결과' : `${step + 1}/${TOTAL_STEPS}`}</span>
         </header>
@@ -184,6 +279,7 @@ export default function App() {
               inputs={inputs}
               result={result}
               clauses={clauses}
+              building={building}
               onEdit={() => {
                 setShowResult(false);
                 setStep(0);
@@ -194,21 +290,17 @@ export default function App() {
             <div className="step">
               <div className="step-head">
                 <h1 className="step-title">어떤 집인가요?</h1>
-                <p className="step-sub">주소는 안 넣어도 돼요. 넣으면 결과 카드에 같이 보여요.</p>
+                <p className="step-sub">
+                  주소를 검색하면 법정동과 주택 유형을 자동으로 잡아요. 주소는 넣지 않아도 돼요.
+                </p>
               </div>
 
               <div className="card">
-                <label className="field-label" htmlFor="address">
-                  집 주소 또는 단지명 <span className="optional">선택</span>
-                </label>
-                <input
-                  id="address"
-                  className="text-input"
-                  type="text"
-                  autoComplete="off"
-                  placeholder="예: 구리시 수택동 OO빌라"
-                  value={inputs.address}
-                  onChange={(e) => onAddressChange(e.target.value)}
+                <AddressSearch
+                  address={inputs.address}
+                  addr={inputs.addr}
+                  onChangeAddress={onAddressChange}
+                  onSelect={onAddressSelect}
                 />
                 <div className="divider" />
                 <p className="field-label is-plain">주택 유형</p>
@@ -217,6 +309,20 @@ export default function App() {
                   onChange={(value: HouseType) => update('houseType', value)}
                 />
               </div>
+
+              {inputs.addr && (
+                <div className="card">
+                  <BuildingCheck
+                    addr={inputs.addr}
+                    keys={keys}
+                    building={building}
+                    loading={buildingLoading}
+                    error={buildingError}
+                    onFetch={() => inputs.addr && loadBuilding(inputs.addr)}
+                    onNeedKey={openKeys}
+                  />
+                </div>
+              )}
 
               <div className="card">
                 <div className="row-head">
@@ -246,10 +352,19 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-                {detectRegion(inputs.address) === inputs.region && inputs.address.trim() && (
-                  <p className="inline-hint">주소에서 {inputs.region === 'capital' ? '수도권' : '수도권 밖'}으로 잡았어요.</p>
+                {inputs.addr && regionFromBcode(inputs.addr.bcode) === inputs.region && (
+                  <p className="inline-hint">
+                    법정동코드로 {inputs.region === 'capital' ? '수도권' : '수도권 밖'}으로 잡았어요.
+                  </p>
                 )}
               </div>
+
+              <ApiKeyPanel
+                keys={keys}
+                open={keysOpen}
+                onToggle={() => setKeysOpen((prev) => !prev)}
+                onSave={applyKeys}
+              />
             </div>
           ) : step === 1 ? (
             <div className="step">
@@ -290,6 +405,47 @@ export default function App() {
                 <LinkBar />
               </div>
 
+              <div className="card">
+                <h3 className="card-title">공공데이터로 채우기</h3>
+                {inputs.addr ? (
+                  <>
+                    <TradeLookup
+                      addr={inputs.addr}
+                      houseType={inputs.houseType}
+                      keys={keys}
+                      onApplyPrice={(price) => {
+                        setInputs((prev) => ({ ...prev, price, priceBasis: 'market' }));
+                        flash(`매매 시세 ${fmtMan(price)}을 넣었어요`);
+                      }}
+                      onApplyDeposit={(deposit) => {
+                        setInputs((prev) => ({ ...prev, deposit }));
+                        flash(`보증금 ${fmtMan(deposit)}을 넣었어요`);
+                      }}
+                      onNeedKey={openKeys}
+                    />
+                    <div className="divider" />
+                    <PriceLookup
+                      addr={inputs.addr}
+                      houseType={inputs.houseType}
+                      keys={keys}
+                      building={building}
+                      onApply={(price) => {
+                        setInputs((prev) => ({ ...prev, price, priceBasis: 'official' }));
+                        flash(`공시가격 ${fmtMan(price)}을 넣었어요`);
+                      }}
+                      onNeedKey={openKeys}
+                    />
+                  </>
+                ) : (
+                  <p className="card-desc">
+                    주소를 먼저 검색하면 같은 동네 실거래가와 공시가격을 찾아 드려요.{' '}
+                    <button type="button" className="text-button" onClick={() => setStep(0)}>
+                      주소 넣기
+                    </button>
+                  </p>
+                )}
+              </div>
+
               <p className="footnote">{priceBasisHint(inputs.houseType, inputs.priceBasis)}</p>
             </div>
           ) : step === 2 ? (
@@ -313,18 +469,38 @@ export default function App() {
                 <div className="card">
                   <div className="row-head">
                     <p className="field-label is-plain">다른 세입자 보증금</p>
-                    <span className="row-note">선택</span>
+                    <span className="row-note">{inputs.seniorKnown ? '확인함' : '계약 전엔 몰라요'}</span>
                   </div>
                   <p className="card-desc">
-                    다가구는 나보다 먼저 들어온 세입자의 보증금까지 합쳐서 봐요. 모르면 0으로 두세요.
+                    다가구는 나보다 먼저 들어온 세입자의 보증금까지 합쳐서 봐요. 모르면 그대로 두세요.
+                    결과에서 앞 세입자 보증금이 얼마까지여야 하는지 계산해 드려요.
                   </p>
-                  <CurrencyField
-                    label="선순위 보증금 합계"
-                    value={inputs.seniorDeposit}
-                    onChange={(value) => update('seniorDeposit', value)}
-                    chips={[0, 5000, 10000, 20000]}
-                    hint="확정일자부여현황에서 확인해요"
-                  />
+                  <label className="switch-row">
+                    <span>집주인에게 이미 확인했어요</span>
+                    <input
+                      type="checkbox"
+                      className="switch-input"
+                      checked={inputs.seniorKnown}
+                      onChange={(event) => update('seniorKnown', event.target.checked)}
+                    />
+                    <span className="switch-track" aria-hidden="true" />
+                  </label>
+                  {inputs.seniorKnown && (
+                    <div className="switch-body">
+                      <CurrencyField
+                        label="선순위 보증금 합계"
+                        value={inputs.seniorDeposit}
+                        onChange={(value) => update('seniorDeposit', value)}
+                        chips={[0, 5000, 10000, 20000]}
+                        hint="확정일자부여현황에 적힌 금액"
+                      />
+                    </div>
+                  )}
+                  {!inputs.seniorKnown && (
+                    <p className="footnote is-inset">
+                      전입세대 열람내역과 확정일자부여현황은 계약 전에 집주인에게 요청할 수 있어요.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -374,15 +550,27 @@ export default function App() {
         {!showResult && (
           <footer className="cta-bar">
             <p className="cta-hint">
-              {step === 0 && `${houseTypeLabel(inputs.houseType)} · ${inputs.region === 'capital' ? '수도권' : '그 외'}`}
+              {step === 0 &&
+                `${houseTypeLabel(inputs.houseType)} · ${inputs.region === 'capital' ? '수도권' : '그 외'}`}
               {step === 1 && (inputs.price > 0 ? `집값 ${fmtMan(inputs.price)}` : '집값을 입력해 주세요')}
-              {step === 2 && (inputs.deposit > 0 ? `보증금 ${fmtMan(inputs.deposit)}` : '보증금을 입력해 주세요')}
+              {step === 2 &&
+                (inputs.deposit > 0
+                  ? `보증금 ${fmtMan(inputs.deposit)}${
+                      inputs.houseType === 'house' && !inputs.seniorKnown ? ' · 앞 세입자 미확인' : ''
+                    }`
+                  : '보증금을 입력해 주세요')}
               {step === 3 && (inputs.mortgage > 0 ? `근저당 ${fmtMan(inputs.mortgage)}` : '근저당 없음')}
             </p>
             <button type="button" className="cta" onClick={goNext} disabled={!canNext}>
               {step === TOTAL_STEPS - 1 ? '안전 판독하기' : '다음'}
             </button>
           </footer>
+        )}
+
+        {notice && (
+          <div className="toast" role="status">
+            {notice}
+          </div>
         )}
       </div>
     </div>

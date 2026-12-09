@@ -1054,3 +1054,466 @@ input {
     --bg: #f2f4f6;
   }
 }
+
+/* ---------- 주소 검색 ---------- */
+.address-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.address-row .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.address-button {
+  flex: none;
+  height: 50px;
+  padding: 0 16px;
+  border-radius: 14px;
+  background: var(--blue-weak);
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.address-button:active {
+  background: #d9eaff;
+}
+
+.addr-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.addr-hint-item {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+  background: #f7f8fa;
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
+.addr-hint-item.is-blue {
+  background: var(--blue-weak);
+  color: var(--blue);
+}
+
+.postcode-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  padding-top: env(safe-area-inset-top);
+}
+
+.postcode-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.postcode-head strong {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.postcode-close {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-3);
+  padding: 4px 6px;
+}
+
+.postcode-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.postcode-body iframe {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+.postcode-body > div {
+  position: absolute;
+  inset: 0;
+}
+
+.postcode-error {
+  margin: 0;
+  padding: 10px 18px calc(14px + env(safe-area-inset-bottom));
+  font-size: 13px;
+  color: var(--danger);
+}
+
+/* ---------- 자동 조회 ---------- */
+.auto + .auto {
+  margin-top: 4px;
+}
+
+.auto-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.auto-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.auto-button {
+  flex: none;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--blue-weak);
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.auto-button:disabled {
+  background: #f2f4f6;
+  color: var(--text-4);
+}
+
+.auto-hint {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+  line-height: 1.55;
+}
+
+.auto-error {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--danger);
+  line-height: 1.55;
+}
+
+.auto-empty {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+  line-height: 1.6;
+}
+
+.auto-empty p {
+  margin: 0 0 2px;
+}
+
+.auto-foot {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--text-4);
+  line-height: 1.5;
+}
+
+.trade-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.trade-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.trade-row:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.trade-main {
+  min-width: 0;
+}
+
+.trade-name {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trade-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--blue-weak);
+  color: var(--blue);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
+.trade-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-4);
+}
+
+.trade-side {
+  flex: none;
+  text-align: right;
+}
+
+.trade-price {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.trade-price.is-rent {
+  color: #1b64da;
+}
+
+.trade-apply {
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mini-kv {
+  margin: 10px 0 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 8px;
+}
+
+.mini-kv > div {
+  background: #f7f8fa;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.mini-kv dt {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.mini-kv dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.mini-kv dd.is-danger {
+  color: var(--danger);
+}
+
+/* ---------- 공공 API 키 ---------- */
+.keys {
+  margin: 4px 2px 8px;
+}
+
+.keys-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-align: left;
+}
+
+.keys-head svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text-4);
+  transition: transform 0.18s ease;
+}
+
+.keys-head svg.is-open {
+  transform: rotate(180deg);
+}
+
+.keys-state {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-4);
+}
+
+.keys-state.is-on {
+  color: var(--blue);
+}
+
+.keys-body {
+  padding: 4px 16px 16px;
+  background: #fff;
+  border-radius: 0 0 16px 16px;
+  margin-top: -8px;
+}
+
+.keys-desc {
+  margin: 8px 0 14px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  line-height: 1.55;
+}
+
+.keys-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.keys-label span {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-4);
+}
+
+.keys-input {
+  height: 44px;
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+
+.keys-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.keys-saved {
+  font-size: 11.5px;
+  color: var(--safe);
+}
+
+.keys-foot {
+  margin: 14px 0 0;
+  font-size: 11.5px;
+  color: var(--text-4);
+  line-height: 1.6;
+}
+
+.keys-foot a {
+  color: var(--blue);
+  text-decoration: none;
+}
+
+/* ---------- 스위치 ---------- */
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0 2px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch-track {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 27px;
+  border-radius: 999px;
+  background: var(--line-2);
+  transition: background 0.18s ease;
+}
+
+.switch-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  transition: transform 0.18s ease;
+}
+
+.switch-input:checked ~ .switch-track {
+  background: var(--blue);
+}
+
+.switch-input:checked ~ .switch-track::after {
+  transform: translateX(19px);
+}
+
+.switch-input:focus-visible ~ .switch-track {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.switch-body {
+  margin-top: 16px;
+}
+
+.footnote.is-inset {
+  margin: 14px 0 0;
+}
+
+/* ---------- 앞 세입자 상한 ---------- */
+.cap-card {
+  background: #f5f9ff;
+}
+
+.cap-card.is-danger {
+  background: #fff7f8;
+}
+
+.cap-formula {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  color: var(--text-4);
+  line-height: 1.55;
+}
+
+.is-danger-text {
+  color: var(--danger) !important;
+}

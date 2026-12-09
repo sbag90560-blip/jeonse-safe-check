@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { houseTypeLabel } from '../lib/calc';
+import { formatDay, houseTypeLabel } from '../lib/calc';
 import { fmtMan, fmtPct } from '../lib/format';
+import type { BuildingSummary } from '../lib/publicApi';
 import { buildShareText, copyText, shareCard } from '../lib/share';
 import type { Clause, Grade, Inputs, Result } from '../lib/types';
 
@@ -42,11 +43,12 @@ interface Props {
   inputs: Inputs;
   result: Result;
   clauses: Clause[];
+  building?: BuildingSummary | null;
   onEdit: () => void;
   onRestart: () => void;
 }
 
-export function ResultView({ inputs, result, clauses, onEdit, onRestart }: Props) {
+export function ResultView({ inputs, result, clauses, building, onEdit, onRestart }: Props) {
   const [toast, setToast] = useState<string | null>(null);
 
   const flash = (message: string) => {
@@ -78,6 +80,10 @@ export function ResultView({ inputs, result, clauses, onEdit, onRestart }: Props
     else flash('이미지를 만들지 못했어요');
   };
 
+  const cap = result.seniorCap;
+  const capFromRatio = result.housingPrice * 0.8 - inputs.mortgage;
+  const capFromLimit = result.collateralValue - inputs.mortgage - inputs.deposit;
+
   return (
     <div className="result">
       <div className="result-head">
@@ -107,6 +113,34 @@ export function ResultView({ inputs, result, clauses, onEdit, onRestart }: Props
         <p className="gauge-help">70%를 넘으면 주의, 한도(100%)를 넘으면 보증보험 가입이 안 돼요.</p>
       </section>
 
+      {cap !== null && (
+        <section className={`card cap-card${cap <= 0 ? ' is-danger' : ''}`}>
+          <h3 className="card-title">앞 세입자 보증금, 얼마까지 괜찮을까</h3>
+          {cap > 0 ? (
+            <p className="advice-value">
+              <strong>{fmtMan(cap)}</strong> 이하
+            </p>
+          ) : (
+            <p className="advice-value">
+              <strong>사실상 없음</strong>
+            </p>
+          )}
+          <p className="advice-text">
+            {cap > 0
+              ? result.seniorKnown
+                ? `확인한 선순위 보증금 ${fmtMan(inputs.seniorDeposit)}은 상한 ${fmtMan(cap)} ${
+                    inputs.seniorDeposit <= cap ? '이내라 괜찮아요' : '을 넘어요. 보증금을 낮추거나 계약을 다시 봐야 해요'
+                  }.`
+                : `나보다 먼저 들어온 세입자가 있다면, 그 보증금 합계가 이 금액 이하여야 HUG 기준을 넘지 않아요. 계약 전에 전입세대 열람내역과 확정일자부여현황으로 확인하세요.`
+              : '지금 보증금과 근저당으로는 앞 세입자 보증금을 받아 줄 여유가 없어요. 앞 세입자가 한 명이라도 있으면 HUG 기준을 넘으니, 선순위 세입자가 없는 집인지 먼저 확인하세요.'}
+          </p>
+          <p className="cap-formula">
+            ① 주택가격의 80% − 근저당 = {fmtMan(Math.max(0, capFromRatio))} · ② 보증한도 − 내 보증금 ={' '}
+            {fmtMan(capFromLimit)} 중 작은 금액
+          </p>
+        </section>
+      )}
+
       <section className="card">
         <h3 className="card-title">숫자로 보기</h3>
         <dl className="kv">
@@ -128,9 +162,11 @@ export function ResultView({ inputs, result, clauses, onEdit, onRestart }: Props
               선순위 채권
               <span className="kv-sub">
                 근저당 {fmtMan(inputs.mortgage)}
-                {inputs.houseType === 'house' && inputs.seniorDeposit > 0
+                {inputs.houseType === 'house' && inputs.seniorKnown && inputs.seniorDeposit > 0
                   ? ` + 다른 세입자 ${fmtMan(inputs.seniorDeposit)}`
-                  : ''}
+                  : inputs.houseType === 'house'
+                    ? ' · 다른 세입자 미확인(0원으로 계산)'
+                    : ''}
               </span>
             </dt>
             <dd>{fmtMan(result.seniorTotal)}</dd>
@@ -182,6 +218,9 @@ export function ResultView({ inputs, result, clauses, onEdit, onRestart }: Props
                   result.comfortDeposit,
                 )}까지 낮추면 돼요.`
               : `보증금을 ${fmtMan(result.limit)}까지 올려도 HUG 보증한도 안이에요. 지금은 가장 낮은 보증료 구간이에요.`}
+          {inputs.houseType === 'house' && !inputs.seniorKnown
+            ? ' 앞 세입자 보증금이 있으면 이 한도는 그만큼 줄어요.'
+            : ''}
         </p>
       </section>
 
@@ -201,6 +240,60 @@ export function ResultView({ inputs, result, clauses, onEdit, onRestart }: Props
           ))}
         </ul>
       </section>
+
+      {building && (
+        <section className="card">
+          <div className="card-head">
+            <h3 className="card-title">건축물대장</h3>
+            <a
+              className="mini-button"
+              href="https://cloud.eais.go.kr/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              세움터
+            </a>
+          </div>
+          <dl className="kv">
+            <div className="kv-row">
+              <dt>위반건축물</dt>
+              <dd className={building.violation === true ? 'is-danger-text' : ''}>
+                {building.violation === true ? '표기 있음' : building.violation === false ? '없음' : '확인 필요'}
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>주용도</dt>
+              <dd>{building.mainPurps || '-'}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>사용승인일</dt>
+              <dd>{building.useAprDay ? formatDay(building.useAprDay) : '-'}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>세대수</dt>
+              <dd>{building.households > 0 ? `${building.households}세대` : '-'}</dd>
+            </div>
+            {building.floors && (
+              <div className="kv-row">
+                <dt>층수</dt>
+                <dd>{building.floors}</dd>
+              </div>
+            )}
+            {building.housePrice ? (
+              <div className="kv-row">
+                <dt>대장 주택가격</dt>
+                <dd>{fmtMan(building.housePrice)}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {building.violation !== false && (
+            <p className="card-foot">
+              위반건축물 여부는 전세대출·보증보험의 주요 심사 항목이에요. 표기가 없더라도 세움터에서
+              건축물대장을 직접 확인하세요.
+            </p>
+          )}
+        </section>
+      )}
 
       <section className="card">
         <div className="card-head">

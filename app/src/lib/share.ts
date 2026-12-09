@@ -14,8 +14,14 @@ export function buildShareText(input: Inputs, result: Result): string {
   );
   lines.push(`· 내 보증금 ${fmtMan(input.deposit)}`);
   if (input.mortgage > 0) lines.push(`· 근저당 ${fmtMan(input.mortgage)}`);
-  if (input.houseType === 'house' && input.seniorDeposit > 0)
+  if (input.houseType === 'house' && input.seniorKnown && input.seniorDeposit > 0)
     lines.push(`· 선순위 보증금 ${fmtMan(input.seniorDeposit)}`);
+  if (input.houseType === 'house' && !input.seniorKnown && result.seniorCap !== null)
+    lines.push(
+      result.seniorCap > 0
+        ? `· 앞 세입자 보증금은 ${fmtMan(result.seniorCap)} 이하 (미확인)`
+        : '· 앞 세입자 보증금을 받아 줄 여유 없음 (미확인)',
+    );
   lines.push(`· HUG 보증한도 ${fmtMan(result.limit)}`, '');
   lines.push(result.verdict);
   lines.push(
