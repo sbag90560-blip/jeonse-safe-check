@@ -136,7 +136,7 @@ export function ResultView({ inputs, result, clauses, building, onEdit, onRestar
           </p>
           <p className="cap-formula">
             ① 주택가격의 80% − 근저당 = {fmtMan(Math.max(0, capFromRatio))} · ② 보증한도 − 내 보증금 ={' '}
-            {fmtMan(capFromLimit)} 중 작은 금액
+            {fmtMan(Math.max(0, capFromLimit))} 중 작은 금액
           </p>
         </section>
       )}
