@@ -1259,6 +1259,89 @@ input {
   white-space: nowrap;
 }
 
+.loan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.loan-item {
+  border-radius: 14px;
+  background: #f7f8fa;
+  padding: 13px 14px;
+  border-left: 3px solid var(--line);
+}
+
+.loan-item.is-ok {
+  border-left-color: #16a34a;
+  background: #f3fbf5;
+}
+
+.loan-item.is-caution {
+  border-left-color: #d97706;
+  background: #fdf8ef;
+}
+
+.loan-item.is-no {
+  border-left-color: #dc2626;
+  background: #fdf4f4;
+}
+
+.loan-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.loan-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+
+.loan-pill {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  color: var(--text-2);
+}
+
+.loan-pill.is-ok {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.loan-pill.is-caution {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.loan-pill.is-no {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.loan-meta {
+  margin: 7px 0 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.loan-reason {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
 .trade-badge.is-mine {
   background: var(--blue);
   color: #fff;

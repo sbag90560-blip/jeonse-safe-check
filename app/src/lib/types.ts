@@ -1,6 +1,8 @@
 export type HouseType = 'villa' | 'officetel' | 'apartment' | 'house';
 export type PriceBasis = 'official' | 'market';
 export type Region = 'capital' | 'other';
+/** 전세 / 월세(반전세) 계약 */
+export type RentMode = 'jeonse' | 'monthly';
 
 /** 다음 우편번호 서비스로 고른 주소의 법정동 정보. 값이 없으면 빈 문자열. */
 export interface AddrInfo {
@@ -49,6 +51,10 @@ export interface Inputs {
   price: number;
   /** 내 보증금 */
   deposit: number;
+  /** 전세 / 월세(반전세) */
+  rentMode: RentMode;
+  /** 월세 (만원). 전세면 0 */
+  monthlyRent: number;
   /** 다가구: 나보다 먼저 들어온 다른 세입자 보증금 합계 */
   seniorDeposit: number;
   /** 다른 세입자 보증금을 집주인에게 확인했는지. 기본 false(미확인) */

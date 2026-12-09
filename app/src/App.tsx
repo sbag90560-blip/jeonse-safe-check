@@ -24,7 +24,7 @@ import {
   type Trade,
 } from './lib/publicApi';
 import { ResultView } from './screens/ResultView';
-import type { AddrInfo, HouseType, Inputs, PriceBasis, Region } from './lib/types';
+import type { AddrInfo, HouseType, Inputs, PriceBasis, Region, RentMode } from './lib/types';
 
 const PRICE_CHIPS = [10000, 15000, 20000, 25000, 30000, 40000];
 const DEPOSIT_CHIPS = [5000, 10000, 15000, 20000, 25000, 30000];
@@ -116,6 +116,8 @@ const INITIAL: Inputs = {
   priceBasis: 'official',
   price: 0,
   deposit: 0,
+  rentMode: 'jeonse',
+  monthlyRent: 0,
   seniorDeposit: 0,
   seniorKnown: false,
   mortgage: 0,
@@ -327,15 +329,21 @@ export default function App() {
   };
 
   const myPrice = useMemo(() => findMyPrice(prices, inputs.dong, inputs.ho), [prices, inputs.dong, inputs.ho]);
+  /** 동·호를 못 찾았거나 브이월드가 응답하지 않았을 때 쓰는 건축물대장 주택가격 */
+  const fallbackPrice = useMemo(() => {
+    if (myPrice) return null;
+    return (prices ?? []).find((row) => row.label === '건축물대장 주택가격')?.price ?? null;
+  }, [myPrice, prices]);
 
   useEffect(() => {
-    if (!myPrice) return;
+    const value = myPrice?.price ?? fallbackPrice;
+    if (!value) return;
     setInputs((prev) => {
       if (prev.price > 0 && autoPriceRef.current !== prev.price) return prev;
-      return { ...prev, price: myPrice.price, priceBasis: 'official' };
+      return { ...prev, price: value, priceBasis: 'official' };
     });
-    autoPriceRef.current = myPrice.price;
-  }, [myPrice]);
+    autoPriceRef.current = value;
+  }, [myPrice, fallbackPrice]);
 
   const canNext =
     step === 0 ? true : step === 1 ? inputs.price > 0 : step === 2 ? inputs.deposit > 0 : true;
@@ -613,10 +621,31 @@ export default function App() {
             <div className="step">
               <div className="step-head">
                 <h1 className="step-title">내 보증금은 얼마인가요?</h1>
-                <p className="step-sub">계약서에 적힌 전세보증금을 넣어 주세요.</p>
+                <p className="step-sub">계약서에 적힌 보증금(월세면 월세까지)을 넣어 주세요.</p>
               </div>
 
               <div className="card">
+                <div className="segmented" role="radiogroup" aria-label="계약 종류">
+                  {(
+                    [
+                      { value: 'jeonse', label: '전세', note: '보증금만' },
+                      { value: 'monthly', label: '월세·반전세', note: '보증금 + 월세' },
+                    ] as Array<{ value: RentMode; label: string; note: string }>
+                  ).map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={inputs.rentMode === option.value}
+                      className={inputs.rentMode === option.value ? 'is-active' : ''}
+                      onClick={() => update('rentMode', option.value)}
+                    >
+                      {option.label}
+                      <span>{option.note}</span>
+                    </button>
+                  ))}
+                </div>
+
                 <CurrencyField
                   label="내 보증금"
                   value={inputs.deposit}
@@ -624,6 +653,16 @@ export default function App() {
                   chips={DEPOSIT_CHIPS}
                   hint="보증금을 넣으면 바로 계산돼요"
                 />
+
+                {inputs.rentMode === 'monthly' && (
+                  <CurrencyField
+                    label="월세"
+                    value={inputs.monthlyRent}
+                    onChange={(value) => update('monthlyRent', value)}
+                    chips={[30, 50, 70, 100, 150]}
+                    hint="매달 내는 월세(만원)"
+                  />
+                )}
               </div>
 
               {inputs.houseType === 'house' && (
@@ -717,8 +756,10 @@ export default function App() {
               {step === 2 &&
                 (inputs.deposit > 0
                   ? `보증금 ${fmtMan(inputs.deposit)}${
-                      inputs.houseType === 'house' && !inputs.seniorKnown ? ' · 앞 세입자 미확인' : ''
-                    }`
+                      inputs.rentMode === 'monthly' && inputs.monthlyRent > 0
+                        ? ` · 월세 ${fmtMan(inputs.monthlyRent)}`
+                        : ''
+                    }${inputs.houseType === 'house' && !inputs.seniorKnown ? ' · 앞 세입자 미확인' : ''}`
                   : '보증금을 입력해 주세요')}
               {step === 3 && (inputs.mortgage > 0 ? `근저당 ${fmtMan(inputs.mortgage)}` : '근저당 없음')}
             </p>

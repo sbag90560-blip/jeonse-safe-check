@@ -94,6 +94,11 @@ VWORLD = {
 }
 
 
+async def shot(page, name: str) -> None:
+    await page.screenshot(path=str(OUT / f"{PREFIX}-{name}.png"), full_page=True)
+    print(f"   스크린샷 {OUT / (PREFIX + '-' + name + '.png')}")
+
+
 async def text_of(page, selector: str) -> str:
     loc = page.locator(selector)
     if await loc.count() == 0:
@@ -188,7 +193,47 @@ async def main() -> int:
         print("   집값 자동 입력:", await page.locator(".amount-input").first.input_value())
         await page.screenshot(path=str(OUT / f"{PREFIX}-03-auto-prices.png"), full_page=True)
 
-        print("4) 콘솔 오류:", len(errors))
+        print("4) 월세 모드·결과 화면")
+        await page.get_by_role("button", name="다음").click()
+        await page.wait_for_timeout(400)
+        await page.get_by_role("radio", name="월세·반전세").click()
+        await page.wait_for_timeout(200)
+        amounts = page.locator(".amount-input")
+        await amounts.nth(0).fill("5000")
+        await amounts.nth(1).fill("60")
+        await page.wait_for_timeout(300)
+        await shot(page, "04-monthly-input")
+        await page.get_by_role("button", name="다음").click()
+        await page.wait_for_timeout(400)
+        await page.get_by_role("button", name="안전 판독하기").click()
+        await page.wait_for_timeout(1200)
+        result_text = await page.inner_text("body")
+        print("   소액임차인 카드:", "있음" if "소액임차인 최우선변제" in result_text else "없음(문제)")
+        print("   전환율 카드:", "있음" if "전월세전환율" in result_text else "없음(문제)")
+        print("   대출 진단 카드:", "있음" if "내 대출, 이 집에서 나올까" in result_text else "없음(문제)")
+        print("   대출 항목 수:", await page.locator(".loan-item").count())
+        for i in range(await page.locator(".loan-item").count()):
+            item = page.locator(".loan-item").nth(i)
+            print("    -", (await item.inner_text()).replace("\n", " | ")[:150])
+        await page.screenshot(path=str(OUT / f"{PREFIX}-05-result-monthly.png"), full_page=True)
+
+        # 5) 동·호 없이도 건축물대장 주택가격으로 집값이 채워지는지
+        print("5) 동·호 미입력 → 대장 주택가격 자동 채움")
+        ctx2 = await browser.new_context(viewport={"width": 430, "height": 932}, device_scale_factor=2)
+        await ctx2.route(re.compile(r"https://apis\.data\.go\.kr/"), data_route)
+        await ctx2.route(re.compile(r"https://api\.vworld\.kr/"), vworld_route)
+        page2 = await ctx2.new_page()
+        await page2.goto(BASE, wait_until="networkidle")
+        address2 = await pick_address(page2)
+        await page2.wait_for_selector(".mini-kv", timeout=20000)
+        await page2.wait_for_timeout(2500)
+        await page2.get_by_role("button", name="다음").click()
+        await page2.wait_for_timeout(600)
+        print("   주소:", address2)
+        print("   집값 자동 입력:", await page2.locator(".amount-input").first.input_value())
+        await page2.screenshot(path=str(OUT / f"{PREFIX}-06-fallback-price.png"), full_page=True)
+
+        print("6) 콘솔 오류:", len(errors))
         for e in errors:
             print("   ", e[:180])
 

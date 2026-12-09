@@ -1,9 +1,16 @@
 import { useState } from 'react';
 import { formatDay, houseTypeLabel } from '../lib/calc';
 import { fmtMan, fmtPct } from '../lib/format';
+import { diagnoseLoans, monthlyConversion, smallTenantProtection, type LoanStatus } from '../lib/loans';
 import type { BuildingSummary } from '../lib/publicApi';
 import { buildShareText, copyText, shareCard } from '../lib/share';
 import type { Clause, Grade, Inputs, Result } from '../lib/types';
+
+const LOAN_LABEL: Record<LoanStatus, string> = {
+  ok: '가능',
+  caution: '조건부',
+  no: '불가',
+};
 
 const GRADE_LABEL: Record<Grade, string> = {
   safe: '안전',
@@ -84,6 +91,13 @@ export function ResultView({ inputs, result, clauses, building, onEdit, onRestar
   const capFromRatio = result.housingPrice * 0.8 - inputs.mortgage;
   const capFromLimit = result.collateralValue - inputs.mortgage - inputs.deposit;
 
+  const monthly = inputs.rentMode === 'monthly' && inputs.monthlyRent > 0;
+  const small = smallTenantProtection(inputs);
+  const conversion = monthly ? monthlyConversion(inputs, result) : null;
+  const loans = diagnoseLoans(inputs, result, building);
+  /** 반전세는 전세보증보험 대상이 아니라, 보증금이 큰 경우에만 '전세로 볼 때' 기준을 보여 준다. */
+  const showHug = !monthly || inputs.deposit >= 10000;
+
   return (
     <div className="result">
       <div className="result-head">
@@ -91,9 +105,71 @@ export function ResultView({ inputs, result, clauses, building, onEdit, onRestar
         <p className="result-meta">
           {houseTypeLabel(inputs.houseType)} · {inputs.priceBasis === 'official' ? '공시가격' : '매매시세'}{' '}
           {fmtMan(inputs.price)}
+          {monthly ? ` · 보증금 ${fmtMan(inputs.deposit)} / 월세 ${fmtMan(inputs.monthlyRent)}` : ''}
         </p>
       </div>
 
+      {monthly && (
+        <section className={`card advice-card ${small.covered ? 'is-up' : 'is-warn'}`}>
+          <h3 className="card-title">소액임차인 최우선변제</h3>
+          <p className="advice-value">
+            {small.covered ? (
+              <>
+                최대 <strong>{fmtMan(small.protection)}</strong> 보호
+              </>
+            ) : (
+              <strong>보호 대상이 아니에요</strong>
+            )}
+          </p>
+          <p className="advice-text">
+            {small.area}은 보증금(월세는 100배로 환산) {fmtMan(small.threshold)} 이하일 때 경매로
+            넘어가도 {fmtMan(small.protection)}을 다른 채권자보다 먼저 돌려받아요. 내 계약
+            환산보증금은 {fmtMan(small.converted)}이에요.
+          </p>
+          <p className="card-foot">
+            보호를 받으려면 전입신고와 확정일자를 갖춰야 해요. 기준 금액은 법 개정으로 바뀔 수 있어요.
+          </p>
+        </section>
+      )}
+
+      {conversion && (
+        <section className="card">
+          <h3 className="card-title">전월세전환율 참고</h3>
+          <dl className="kv">
+            <div className="kv-row">
+              <dt>
+                월세 {fmtMan(inputs.monthlyRent)}
+                <span className="kv-sub">전환율 {conversion.rate}%로 가정</span>
+              </dt>
+              <dd>보증금 {fmtMan(conversion.monthlyAsDeposit)} 상당</dd>
+            </div>
+            <div className="kv-row is-strong">
+              <dt>환산보증금</dt>
+              <dd>{fmtMan(conversion.total)}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>집값 대비</dt>
+              <dd>{fmtPct(conversion.ratio)}</dd>
+            </div>
+          </dl>
+          <p className="card-foot">
+            월세를 전세로 바꿀 때 기준이 되는 참고값이에요. 실제 전환율은 법정 상한 안에서 협의로 정해져요.
+          </p>
+        </section>
+      )}
+
+      {!showHug && (
+        <section className="card advice-card is-up">
+          <h3 className="card-title">보증금이 소액이에요</h3>
+          <p className="advice-text">
+            보증금이 작으면 전세보증보험을 들 실익이 적어요. 이럴 때는 확정일자·전입신고·등기부 확인이
+            핵심이에요. 위 최우선변제 금액 안이라면 경매로 넘어가도 일부는 먼저 돌려받아요.
+          </p>
+        </section>
+      )}
+
+      {showHug && (
+        <>
       <section className={`card grade-card is-${result.grade}`} aria-live="polite">
         <span className={`grade-pill is-${result.grade}`}>
           <i aria-hidden="true" />
@@ -224,6 +300,9 @@ export function ResultView({ inputs, result, clauses, building, onEdit, onRestar
         </p>
       </section>
 
+        </>
+      )}
+
       <section className="card">
         <h3 className="card-title">계약 전 체크</h3>
         <ul className="check-list">
@@ -239,6 +318,34 @@ export function ResultView({ inputs, result, clauses, building, onEdit, onRestar
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="card">
+        <h3 className="card-title">내 대출, 이 집에서 나올까?</h3>
+        {monthly && (
+          <p className="card-desc">
+            월세·반전세는 전세대출 대상이 아니에요. 아래는 같은 보증금으로 ‘전세’ 계약을 했을 때의
+            기준이에요.
+          </p>
+        )}
+        <ul className="loan-list">
+          {loans.map((loan) => (
+            <li key={loan.id} className={`loan-item is-${loan.status}`}>
+              <div className="loan-top">
+                <span className="loan-name">{loan.name}</span>
+                <span className={`loan-pill is-${loan.status}`}>{LOAN_LABEL[loan.status]}</span>
+              </div>
+              <p className="loan-meta">
+                {loan.ratio} · {loan.limit}
+              </p>
+              <p className="loan-reason">{loan.reason}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="card-foot">
+          나이·소득·재직 조건은 넣지 않은 ‘집(담보·보증) 기준’ 참고용이에요. 실제 한도·금리는 은행 심사로
+          정해지고, 소득 요건은 별도로 봐요.
+        </p>
       </section>
 
       {building && (
