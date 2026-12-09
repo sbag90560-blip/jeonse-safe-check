@@ -634,7 +634,7 @@ export default function App() {
                   }
                 />
 
-                <LinkBar />
+                {!inputs.addr && <LinkBar />}
               </div>
 
               {inputs.addr && (
@@ -663,6 +663,8 @@ export default function App() {
 
                   {refOpen && (
                     <div className="ref-panel" id="ref-panel">
+                      <LinkBar />
+                      <div className="divider" />
                       <TradeLookup
                         trades={trades}
                         months={tradeMonths}
